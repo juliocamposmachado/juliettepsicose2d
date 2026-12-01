@@ -160,8 +160,11 @@ const playerImages = {
     arma_disparando_90_graus: new Image(),
     // Sequência de ataque em oito quadros (10 FPS)
     attackFrames: Array.from({ length: 8 }, () => new Image()),
+<<<<<<< HEAD
     // Animação de disparo importada: 64 quadros
     shootFrames: Array.from({ length: 64 }, () => new Image()),
+=======
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
     // Novas animações 2D: oito quadros transparentes por ação
     idleFrames: Array.from({ length: 8 }, () => new Image()),
     walkFrames: Array.from({ length: 8 }, () => new Image()),
@@ -189,11 +192,14 @@ playerImages.attackFrames.forEach((image, index) => {
     image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png`;
 });
 
+<<<<<<< HEAD
 // Carregar os 64 quadros da animação de disparo (assets/Shoot/frame_000.png ... frame_063.png)
 playerImages.shootFrames.forEach((image, index) => {
     image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png`;
 });
 
+=======
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
 // Carregar as seis animações exportadas pelo SpriteForge Studio.
 // Cada sequência possui oito PNGs RGBA de 256x256 pixels.
 for (const [folder, frames] of Object.entries({
@@ -322,6 +328,7 @@ const animations = {
         description: 'Disparando em 90 graus' 
     },
 
+<<<<<<< HEAD
     // Nova animação completa de disparo (64 quadros, não repete)
     shoot: {
         type: 'frames',
@@ -332,6 +339,8 @@ const animations = {
         description: 'Animação completa de disparo (64 quadros)'
     },
 
+=======
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
     // Nova sequência animada de ataque frontal (8 quadros, 10 FPS)
     weapon_attack_sequence: {
         type: 'sequence',
@@ -1834,18 +1843,30 @@ function triggerShootAnimation(angle) {
     while (normalizedAngle >= 360) normalizedAngle -= 360;
     
     // Selecionar animação baseada no ângulo
+<<<<<<< HEAD
     let selectedAnimation = 'shoot'; // padrão
+=======
+    let selectedAnimation = 'weapon_attack_sequence'; // padrão
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
     
     // Mapear ângulos para animações específicas
     if ((normalizedAngle >= 315 && normalizedAngle <= 360) || (normalizedAngle >= 0 && normalizedAngle <= 45)) {
         // Tiros horizontais (direita e diagonais próximas) - 0°, ±15°, ±30°, ±45°
+<<<<<<< HEAD
         selectedAnimation = 'shoot';
+=======
+        selectedAnimation = 'weapon_attack_sequence';
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
     } else if (normalizedAngle >= 46 && normalizedAngle <= 134) {
         // Tiros para baixo (45° a 135°) - usa animação de 60° para baixo
         selectedAnimation = 'weapon_shoot_diagonal_down';
     } else if (normalizedAngle >= 135 && normalizedAngle <= 225) {
         // Tiros para esquerda e diagonais (135° a 225°)
+<<<<<<< HEAD
         selectedAnimation = 'shoot'; // A animação é espelhada conforme a direção
+=======
+        selectedAnimation = 'weapon_attack_sequence'; // Sequência espelhada quando necessário
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
     } else if (normalizedAngle >= 226 && normalizedAngle <= 314) {
         // Tiros para cima (226° a 314°) - usa animações para cima
         if (normalizedAngle >= 270 - 20 && normalizedAngle <= 270 + 20) {
@@ -1869,7 +1890,11 @@ function startSpecialAnimation(animName, returnTo = null) {
     const anim = animations[animName];
     if (anim && (anim.type === 'sprite' || anim.type === 'sequence' || anim.type === 'frames')) {
         if ((anim.type === 'sequence' || anim.type === 'frames') &&
+<<<<<<< HEAD
             (!Array.isArray(anim.frames) || anim.frames.length === 0 ||
+=======
+            (!anim.frames || anim.frames.length !== 8 ||
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
              !anim.frames.every(image => image.complete && image.naturalWidth > 0))) {
             console.warn(`Animação ${animName} ainda não está totalmente carregada.`);
             return;
@@ -1993,10 +2018,14 @@ function updateSpecialAnimations() {
         actionFrameCounter++;
         if (actionFrameCounter >= animations[currentAnim].frameDurationTicks) {
             actionFrameCounter = 0;
+<<<<<<< HEAD
             const lastFrameIndex = Math.max(0, animations[currentAnim].frames.length - 1);
             actionFrameIndex = animations[currentAnim].loop
                 ? (actionFrameIndex + 1) % animations[currentAnim].frames.length
                 : Math.min(actionFrameIndex + 1, lastFrameIndex);
+=======
+            actionFrameIndex = Math.min(actionFrameIndex + 1, 7);
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
         }
     }
 
@@ -2046,7 +2075,11 @@ function drawPlayer() {
     const anim = animations[currentAnim];
     if (!anim) return;
     let currentScale = scale;
+<<<<<<< HEAD
     if ((anim.type === 'sprite' || anim.type === 'sequence' || currentAnim === 'shoot') &&
+=======
+    if ((anim.type === 'sprite' || anim.type === 'sequence') &&
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
         (currentAnim.includes('shoot') || currentAnim.includes('weapon_shoot') || currentAnim === 'weapon_attack_sequence')) currentScale = shootingScale;
     const collisionWidth = PLAYER_RENDER_CONFIG.collision.width * scale;
     const collisionHeight = PLAYER_RENDER_CONFIG.collision.height * scale;
@@ -2056,8 +2089,12 @@ function drawPlayer() {
     if (anim.type === 'frames') {
         const image = anim.frames[actionFrameIndex];
         if (image?.complete && image.naturalWidth > 0) {
+<<<<<<< HEAD
             const size = PLAYER_RENDER_CONFIG.visual.canvasSize *
                 (currentAnim === 'shoot' ? currentScale / scale : 1);
+=======
+            const size = PLAYER_RENDER_CONFIG.visual.canvasSize;
+>>>>>>> 1064c59674f0eeb336e6688bdd27d77eecbea940
             const x = posX + collisionWidth / 2 - size / 2;
             const y = posY + collisionHeight - size;
             ctx.save();
