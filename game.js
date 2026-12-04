@@ -1818,7 +1818,7 @@ const enemyAnimationFrames = {
 const ENEMY_SPRITE_CROP = {
     idle: { x: 69, y: 20, w: 117, h: 224 },
     walk: { x: 57, y: 20, w: 141, h: 224 },
-    run: { x: 24, y: 20, w: 207, h: 224 },
+    run: { x: 51, y: 20, w: 152, h: 223 }, // re-medido na rodada 11 para os frames novos (união dos 8: x 51..202, y 20..242; centro ~127, igual aos demais)
     jump: { x: 39, y: 20, w: 177, h: 224 },
     hit: { x: 35, y: 20, w: 186, h: 224 },
     death: { x: 18, y: 36, w: 220, h: 208 }
