@@ -189,6 +189,9 @@ const PERF_LIMITS = {
 };
 let renderEffects = true;
 let frameNow = 0;
+// Quando a pausa começou (frameNow), para descontar o tempo pausado do
+// relógio da fase ao retomar (item 1 da rodada 5). 0 = jogo rodando.
+let pauseStartFrameNow = 0;
 let sharedAudioContext = null;
 
 function trimTransient(list, limit) {
@@ -1757,6 +1760,24 @@ const enemyAnimationFrames = {
     death: playerImages.deathFrames
 };
 
+// Recorte do conteúdo visível de cada animação do sprite (frames 256×256;
+// medido por transparência alfa nos PNGs de assets/*/frames).
+// O quadro tem 20 px de margem no topo e 13 px embaixo, e desenhá-lo inteiro
+// deixava o chefão flutuando ~10 px acima do chão (escala 1,8×) com a cabeça
+// para fora da caixa de colisão — o "recorte ruim" ao andar. Com o recorte,
+// os pés encostam no chão e a cabeça fica no topo da caixa; a altura visível
+// não muda (o tamanho 1,8× do chefão é mantido). O centro horizontal do
+// recorte é ~127 em todas as animações, então o personagem não balança de
+// um lado para o outro ao trocar de quadro.
+const ENEMY_SPRITE_CROP = {
+    idle: { x: 69, y: 20, w: 117, h: 224 },
+    walk: { x: 57, y: 20, w: 141, h: 224 },
+    run: { x: 24, y: 20, w: 207, h: 224 },
+    jump: { x: 39, y: 20, w: 177, h: 224 },
+    hit: { x: 35, y: 20, w: 186, h: 224 },
+    death: { x: 18, y: 36, w: 220, h: 208 }
+};
+
 function updateEnemyAnimationState(enemy) {
     const next = enemy.isDying ? 'death' :
         (enemy.hitTimer > 0 ? 'hit' :
@@ -1812,12 +1833,17 @@ function beginEnemyDeath(enemy) {
         for (const key in weapons) {
             if (typeof weapons[key].ammo === 'number') weapons[key].currentAmmo = 5000;
         }
+        // Vitória sobre o chefão: banner e avanço de fase após ~2 s de
+        // celebração (o relógio da fase fica congelado até lá — ver
+        // updateGamePhase). O chefão não some mais com o fim do tempo.
+        showBanner('CHEFÃO DERROTADO!', enemy.isMuse ? 'O Muse foi derrotado!' : 'A área foi libertada!');
+        bossVictoryTimer = 120;
     } else if (Math.random() < 0.3) {
         createPowerup(enemy.x, enemy.y);
     }
     if (gameState.enemiesDefeated > 0 && gameState.enemiesDefeated % 30 === 0) {
         const bossAlive = enemies.some(e => e.isBoss && !e.isDying);
-        if (!bossQueued && !bossAlive) {
+        if (!bossQueued && !bossAlive && bossVictoryTimer === 0) {
             queueBossSpawn();
             requestGeminiScreenUpdate();
         }
@@ -2306,6 +2332,117 @@ function drawBackground() {
         ctx.fillStyle = '#0a0a12';
         ctx.fillRect(0, 0, CANVAS_WIDTH, backgroundLayerHeight);
     }
+}
+
+// === ANIMAÇÃO DA CACHOEIRA (fase 3, rodada 5) ===
+// Filetes de água caindo + névoa na base + brilho no lago, desenhados POR
+// CIMA da imagem Golden Axe da Cachoeira (a imagem continua sendo o fundo;
+// nada do sistema de camadas removido na rodada 4 volta). Coordenadas em
+// frações da imagem — a imagem é esticada para CANVAS_WIDTH × altura do
+// piso, então as frações acompanham o redimensionamento. O deslocamento
+// horizontal segue o scroll do fundo (backgroundX), como a própria imagem.
+// Só a fase 3, só com renderEffects ligado. ~40 filetes + 9 névoas.
+const WATERFALL_COLS = [
+    { x0: 0.365, x1: 0.405, y0: 0.44, y1: 0.72, count: 7 },   // queda fina da esquerda
+    { x0: 0.400, x1: 0.565, y0: 0.26, y1: 0.81, count: 22 },  // queda central (principal)
+    { x0: 0.560, x1: 0.630, y0: 0.23, y1: 0.68, count: 11 }   // quedas finas da direita
+];
+const WATERFALL_MIST = { x0: 0.37, x1: 0.63, y0: 0.70, y1: 0.87, count: 9 };
+const waterfallStreaks = []; // { col, x, y, len, speed, alpha, width } em frações
+const waterfallMist = [];    // { x, y, r, speed, phase, alpha } em frações
+function initWaterfallFX() {
+    if (waterfallStreaks.length > 0) return;
+    for (const col of WATERFALL_COLS) {
+        for (let i = 0; i < col.count; i++) {
+            waterfallStreaks.push({
+                col,
+                x: col.x0 + Math.random() * (col.x1 - col.x0),
+                y: col.y0 + Math.random() * (col.y1 - col.y0),
+                len: 0.05 + Math.random() * 0.07,      // 30–80 px num fundo de ~650 px
+                speed: 0.004 + Math.random() * 0.005,  // ~2,5–6 px/quadro
+                alpha: 0.10 + Math.random() * 0.20,
+                width: 2 + Math.floor(Math.random() * 2)
+            });
+        }
+    }
+    for (let i = 0; i < WATERFALL_MIST.count; i++) {
+        waterfallMist.push({
+            x: WATERFALL_MIST.x0 + Math.random() * (WATERFALL_MIST.x1 - WATERFALL_MIST.x0),
+            y: WATERFALL_MIST.y0 + Math.random() * (WATERFALL_MIST.y1 - WATERFALL_MIST.y0),
+            r: 18 + Math.random() * 27,                // raio em px
+            speed: 0.0004 + Math.random() * 0.0006,    // sobe devagar
+            phase: Math.random() * Math.PI * 2,
+            alpha: 0.05 + Math.random() * 0.05
+        });
+    }
+}
+function drawWaterfallFX() {
+    if (gameState.currentPhase !== 3 || !renderEffects) return;
+    initWaterfallFX();
+    const bgH = CANVAS_HEIGHT - (frameHeight * scale) - 20; // mesma altura do fundo
+    const bgW = CANVAS_WIDTH;
+    const time = (frameNow || 0) * 0.001;
+
+    // Atualizar filetes (caem e voltam ao topo da coluna) e névoa (sobe e some).
+    for (const s of waterfallStreaks) {
+        s.y += s.speed;
+        if (s.y > s.col.y1) s.y = s.col.y0;
+    }
+    for (const m of waterfallMist) {
+        m.y -= m.speed;
+        if (m.y < WATERFALL_MIST.y0 - 0.05) {
+            m.y = WATERFALL_MIST.y1;
+            m.x = WATERFALL_MIST.x0 + Math.random() * (WATERFALL_MIST.x1 - WATERFALL_MIST.x0);
+        }
+    }
+
+    // Desenhar por tile (mesma repetição do drawBackground), para os filetes
+    // ficarem grudados na queda d'água mesmo com o fundo rolando.
+    const numRepeats = Math.ceil(CANVAS_WIDTH / bgW) + 2;
+    ctx.save();
+    for (let i = -1; i < numRepeats; i++) {
+        const x0 = (backgroundX % bgW) + (i * bgW);
+        if (x0 > CANVAS_WIDTH || x0 + bgW < 0) continue;
+        // Filetes de água.
+        for (const s of waterfallStreaks) {
+            const sx = x0 + s.x * bgW;
+            const sy = s.y * bgH;
+            ctx.globalAlpha = s.alpha;
+            ctx.strokeStyle = '#dff4ff';
+            ctx.lineWidth = s.width;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(sx, sy + s.len * bgH);
+            ctx.stroke();
+        }
+        // Névoa na base da cachoeira (círculos suaves, deriva lateral).
+        for (const m of waterfallMist) {
+            const drift = Math.sin(time * 0.5 + m.phase) * 12;
+            const mx = x0 + m.x * bgW + drift;
+            const my = m.y * bgH;
+            const pulse = 0.6 + 0.4 * Math.sin(time * 0.8 + m.phase);
+            const g = ctx.createRadialGradient(mx, my, 0, mx, my, m.r);
+            g.addColorStop(0, `rgba(234, 246, 255, ${m.alpha * pulse})`);
+            g.addColorStop(1, 'rgba(234, 246, 255, 0)');
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+    // Brilho sutil na água do lago (faixa do pé da imagem, largura total).
+    for (let li = 0; li < 4; li++) {
+        const ly = (0.905 + li * 0.025) * bgH;
+        ctx.globalAlpha = 0.05 + 0.04 * Math.sin(time * 1.1 + li * 1.7);
+        ctx.strokeStyle = '#bfe8ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, ly);
+        ctx.lineTo(CANVAS_WIDTH, ly);
+        ctx.stroke();
+    }
+    ctx.restore();
 }
 
 // Scanlines leves (efeito CRT de fliperama) por cima de tudo.
@@ -3380,13 +3517,19 @@ function drawEnemies() {
             const facingRight = !!enemy.ai?.facingRight;
             // Mesma regra da jogadora: altura 110 (× escala do chefão) e largura
             // proporcional ao quadro — nunca esticar o sprite para quadrado.
+            // drawSize/drawY (quadro inteiro) continuam valendo para o medalhão
+            // do Muse; o sprite comum usa o recorte (ENEMY_SPRITE_CROP), que
+            // ancora os pés no chão (ver tabela: o quadro tem margem em cima
+            // e embaixo e desenhá-lo inteiro flutuava o chefão).
             const baseDrawSize = PLAYER_RENDER_CONFIG.visual.targetVisibleHeight;
             const drawSize = baseDrawSize * (enemy.visualScale || 1);
-            const drawRatio = spriteImage && spriteImage.naturalHeight > 0
-                ? spriteImage.naturalWidth / spriteImage.naturalHeight : 1;
-            const drawW = drawSize * drawRatio;
-            const drawX = enemy.x + w / 2 - drawW / 2;
             const drawY = enemy.y + h - drawSize;
+            const crop = ENEMY_SPRITE_CROP[animState] || ENEMY_SPRITE_CROP.idle;
+            const cropScale = drawSize / 256;
+            const spriteDrawH = crop.h * cropScale;
+            const spriteDrawW = crop.w * cropScale;
+            const spriteDrawX = enemy.x + w / 2 - spriteDrawW / 2;
+            const spriteDrawY = enemy.y + h - spriteDrawH;
 
             // === DESENHAR AURA DO CHEFÃO (ANTES DO SPRITE) ===
             if (enemy.isBoss) {
@@ -3420,15 +3563,15 @@ function drawEnemies() {
                 if (!facingRight) {
                     ctx.translate(enemy.x + w / 2, 0);
                     ctx.scale(-1, 1);
-                    ctx.drawImage(spriteImage, -drawW / 2, drawY, drawW, drawSize);
+                    ctx.drawImage(spriteImage, crop.x, crop.y, crop.w, crop.h, -spriteDrawW / 2, spriteDrawY, spriteDrawW, spriteDrawH);
                 } else {
-                    ctx.drawImage(spriteImage, drawX, drawY, drawW, drawSize);
+                    ctx.drawImage(spriteImage, crop.x, crop.y, crop.w, crop.h, spriteDrawX, spriteDrawY, spriteDrawW, spriteDrawH);
                 }
                 ctx.restore();
             }
 
             // O Muse não usa arma desenhada (atira do retrato); os demais sim.
-            if (!enemy.isMuse) drawEnemyWeapon(enemy, drawY, drawSize);
+            if (!enemy.isMuse) drawEnemyWeapon(enemy, spriteDrawY, spriteDrawH);
 
             // Telegraph da mira (linha tracejada + "!") — ver drawEnemyAimTelegraph.
             drawEnemyAimTelegraph(enemy);
@@ -3440,8 +3583,9 @@ function drawEnemies() {
             // O Muse não usa a coroa (o retrato + o nome já identificam o chefão).
             if (enemy.isBoss && !enemy.isMuse) {
                 ctx.globalAlpha = 1.0;
-                // Acima do sprite (o chefão é 1,8× maior, então a coroa sobe junto).
-                const crownY = enemy.y + h - PLAYER_RENDER_CONFIG.visual.targetVisibleHeight * (enemy.visualScale || 1) - 34;
+                // Acima do sprite (a estrela acompanha a cabeça visível, que
+                // agora encosta no topo da caixa por causa do recorte).
+                const crownY = spriteDrawY - 34;
                 const crownX = enemy.x + w / 2;
                 
                 // Estrela dourada acima do chefão
@@ -3850,23 +3994,21 @@ function activateBomb() {
     console.log(`💣 BOMBA ATIVADA! Bombas restantes: ${bombCount}`);
     
     // === DESTRUIR TODOS OS INIMIGOS ===
-    let enemiesDestroyed = enemies.length;
-    let scoreGained = 0;
-    
+    // Passa por beginEnemyDeath — o mesmo caminho das mortes por tiro: cada
+    // morte conta em "Inimigos derrotados", soma os pontos do tipo (soldado
+    // 100, robô 200, drone 150, chefão 1000) e, se for o chefão, dispara a
+    // vitória da fase. Antes a bomba removia os inimigos direto (splice)
+    // sem contar nada — era o erro do contador baixo no Game Over (a bomba
+    // somava pontos sem registrar as mortes). A explosão e o som de cada
+    // morte já vêm do beginEnemyDeath; a animação de morte (~0,7 s) roda
+    // antes da remoção, como nas mortes por tiro.
+    let enemiesDestroyed = 0;
     for (let i = enemies.length - 1; i >= 0; i--) {
         const enemy = enemies[i];
-        
-        // Criar explosão para cada inimigo
-        createExplosion(enemy.x + enemy.size/2, enemy.y + enemy.size/2, 40);
-        
-        // Pontuação
-        scoreGained += enemy.type === 'robot' ? 200 : 100;
-        
-        // Remover inimigo
-        enemies.splice(i, 1);
+        if (enemy.isDying) continue;
+        enemiesDestroyed++;
+        beginEnemyDeath(enemy);
     }
-    
-    gameState.score += scoreGained;
     
     // === DESTRUIR TODAS AS BALAS INIMIGAS ===
     let bulletCount = 0;
@@ -3881,7 +4023,7 @@ function activateBomb() {
     // === CRIAR EFEITO VISUAL DA BOMBA ===
     createBombExplosionEffect();
     
-    console.log(`💥 Bomba destruiu ${enemiesDestroyed} inimigos e ${bulletCount} projéteis! +${scoreGained} pontos`);
+    console.log(`💥 Bomba destruiu ${enemiesDestroyed} inimigos e ${bulletCount} projéteis!`);
 }
 
 // === NOVO SISTEMA DE DISCO DE LAVA FLUTUANTE ===
@@ -4715,6 +4857,10 @@ const MAX_ENEMIES_FORWARD_BONUS_DESKTOP = 1; // extra quando o jogador está and
 const MAX_ENEMIES_FORWARD_BONUS_MOBILE = 0;
 
 let bossQueued = false;
+// Celebração de vitória sobre o chefão: quadros restantes (~120 = 2 s) até
+// avançar de fase. Enquanto > 0, o relógio da fase fica congelado (item 2
+// da rodada 5). 0 = sem celebração em curso.
+let bossVictoryTimer = 0;
 
 function getMaxEnemiesAllowed() {
     const forward = !!(moving && backgroundScrolling && facingRight);
@@ -4798,6 +4944,20 @@ function updateGamePhase() {
     }
     gameState.timeInGame = Math.floor(((frameNow || Date.now()) - gameState.gameStartTime) / 1000);
 
+    // Chefão vivo (ou celebração de vitória em curso): o relógio da fase
+    // fica congelado — a fase não termina no meio da luta com o chefão.
+    // O início do jogo é empurrado para frente a cada quadro, travando o
+    // tempo no segundo atual (o cronômetro do HUD para de correr).
+    const bossAlive = enemies.some(e => e.isBoss && !e.isDying);
+    if (bossAlive || bossVictoryTimer > 0) {
+        gameState.gameStartTime = (frameNow || Date.now()) - gameState.timeInGame * 1000;
+        if (bossVictoryTimer > 0) {
+            bossVictoryTimer--;
+            if (bossVictoryTimer === 0) onBossVictoryCelebrationEnd();
+        }
+        return;
+    }
+
     let elapsed = 0;
     let targetStage = CONTRA_STAGES.length;
     for (let i = 0; i < CONTRA_STAGES.length; i++) {
@@ -4810,6 +4970,18 @@ function updateGamePhase() {
     if (targetStage > gameState.currentPhase) {
         advanceToStage(targetStage);
     }
+}
+
+// Fim da celebração de vitória sobre o chefão: avança para a próxima fase
+// sem esperar o temporizador (fases 1–7). Na fase 8 não há próxima fase —
+// o Muse foi derrotado e o jogo continua em modo livre na Fortaleza, com
+// o banner de vitória final.
+function onBossVictoryCelebrationEnd() {
+    if (gameState.currentPhase >= CONTRA_STAGES.length) {
+        showBanner('🏆 VOCÊ VENCEU O JOGO!', 'O Muse foi derrotado — fim de jogo!');
+        return;
+    }
+    advanceToStage(gameState.currentPhase + 1);
 }
 
 function advanceToStage(stageNumber) {
@@ -4985,7 +5157,22 @@ function gameLoop(currentTime) {
         ctx.fillText('Pressione R para jogar novamente', CANVAS_WIDTH/2, CANVAS_HEIGHT/2 + 170);
         return;
     }
-    if (gameState.paused) { drawPauseOverlay(); return; }
+    if (gameState.paused) {
+        // Pausa congela o temporizador da fase: anota quando a pausa começou.
+        // Ao retomar, o início do jogo é empurrado para frente pelo tempo
+        // pausado, então updateGamePhase() não vê o tempo da pausa passar.
+        // (Os demais sistemas já congelam sozinhos, pois o loop retorna
+        // antes de atualizá-los; só o relógio da fase usava relógio de parede.)
+        if (pauseStartFrameNow === 0) pauseStartFrameNow = frameNow;
+        drawPauseOverlay(); return;
+    }
+    // Retomada da pausa: descontar o tempo pausado do relógio da fase.
+    if (pauseStartFrameNow !== 0) {
+        if (gameState.gameStartTime !== 0) {
+            gameState.gameStartTime += (frameNow - pauseStartFrameNow);
+        }
+        pauseStartFrameNow = 0;
+    }
 
     // Power-up inicial na primeira carga (o jogo começa sem passar por restartGame).
     spawnInitialPowerup();
@@ -5006,6 +5193,8 @@ function gameLoop(currentTime) {
     
     // Desenha o fundo animado
     drawBackground();
+    // Animação da Cachoeira (só fase 3): filetes, névoa e brilho no lago.
+    drawWaterfallFX();
     
     // Desenha plataformas e canhões fixos
     drawPlatforms();
@@ -5151,6 +5340,7 @@ function restartGame() {
     specialAnimTimer = 0;
     isInSpecialAnim = false;
     gameOverStuckFrames = 0;
+    pauseStartFrameNow = 0;
     posX = 100;
 
     // Resetar mira 360°
@@ -5198,6 +5388,7 @@ function restartGame() {
     gameState.enemiesDefeated = 0;
     gameState.bossesDefeated = 0;
     bossQueued = false;
+    bossVictoryTimer = 0;
     for (const k in weapons) {
         if (typeof weapons[k].ammo === 'number') {
             weapons[k].currentAmmo = weapons[k].ammo;
