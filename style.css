@@ -50,6 +50,24 @@ body {
     font-weight: bold;
     margin-bottom: 6px;
     color: rgba(255, 215, 0, 0.95);
+    cursor: pointer;
+}
+
+.aim-settings-title::after {
+    content: ' ▾';
+}
+
+.aim-settings.collapsed .aim-settings-row,
+.aim-settings.collapsed .aim-settings-hint {
+    display: none;
+}
+
+.aim-settings.collapsed .aim-settings-title {
+    margin-bottom: 0;
+}
+
+.aim-settings.collapsed .aim-settings-title::after {
+    content: ' ▸';
 }
 
 .aim-settings-row {
