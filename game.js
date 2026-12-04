@@ -4037,18 +4037,27 @@ function drawEnemies() {
             const spriteDrawX = enemy.x + w / 2 - spriteDrawW / 2;
             const spriteDrawY = enemy.y + h - spriteDrawH;
 
-            // === DESENHAR AURA DO CHEFÃO (ANTES DO SPRITE) ===
-            if (enemy.isBoss) {
+            // === AURA DO CHEFÃO (ANTES DO SPRITE) ===
+            // Antes eram dois fillRect roxos em volta da caixa de colisão —
+            // formavam o retângulo roxo feio do print do Julio. Agora é um
+            // gradiente radial suave centrado no corpo visível, sem nenhuma
+            // borda reta; o brilho roxo que acompanha a silhueta já vem do
+            // shadowBlur do sprite (definido acima).
+            if (enemy.isBoss && renderEffects) {
                 const auraPulse = Math.sin(time * 4) * 0.3 + 0.7;
-                const auraSize = 15 * auraPulse;
-                
-                // Aura roxa externa
-                ctx.fillStyle = `rgba(139, 0, 255, ${0.15 * auraPulse})`;
-                ctx.fillRect(enemy.x - auraSize, enemy.y - auraSize, w + auraSize * 2, h + auraSize * 2);
-                
-                // Aura roxa interna (mais forte)
-                ctx.fillStyle = `rgba(139, 0, 255, ${0.25 * auraPulse})`;
-                ctx.fillRect(enemy.x - auraSize/2, enemy.y - auraSize/2, w + auraSize, h + auraSize);
+                const auraCX = enemy.x + w / 2;
+                const auraCY = spriteDrawY + spriteDrawH / 2;
+                const auraR = Math.max(spriteDrawW, spriteDrawH) * 0.72;
+                const auraGrad = ctx.createRadialGradient(auraCX, auraCY, auraR * 0.15, auraCX, auraCY, auraR);
+                auraGrad.addColorStop(0, `rgba(139, 0, 255, ${0.16 * auraPulse})`);
+                auraGrad.addColorStop(1, 'rgba(139, 0, 255, 0)');
+                ctx.save();
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = auraGrad;
+                ctx.beginPath();
+                ctx.arc(auraCX, auraCY, auraR, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
             }
 
             // Chefão Muse: medalhão animado do Jolly (com fallback para o
