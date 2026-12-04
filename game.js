@@ -196,6 +196,15 @@ let frameNow = 0;
 // Quando a pausa começou (frameNow), para descontar o tempo pausado do
 // relógio da fase ao retomar (item 1 da rodada 5). 0 = jogo rodando.
 let pauseStartFrameNow = 0;
+// Tremor de tela do ataque pesado do Muse (rodada 8): quantos quadros
+// faltam e com que força. O mundo treme; o HUD não (o restore fica antes
+// de drawHUD, no gameLoop).
+let museShakeFrames = 0;
+let museShakeMag = 0;
+function triggerMuseShake(mag, frames) {
+    museShakeMag = mag;
+    museShakeFrames = Math.max(museShakeFrames, frames);
+}
 let sharedAudioContext = null;
 
 function trimTransient(list, limit) {
@@ -1698,15 +1707,29 @@ function createExplosion(x, y, size = 30) {
 
 // Atualizar balas
 function updateBullets() {
+    const groundY = CANVAS_HEIGHT - (frameHeight * scale) - 20;
     for (let i = bullets.length - 1; i >= 0; i--) {
         const bullet = bullets[i];
+        const prevY = bullet.y;
         bullet.x += bullet.vx;
         bullet.y += bullet.vy;
         bullet.life--;
-        
+
+        // Tiro do Muse: faíscas roxas no rastro + explosão ao bater no chão.
+        if (bullet.isMuse) {
+            if (renderEffects && Math.random() < 0.35) {
+                addParticle({ x: bullet.x, y: bullet.y, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, life: 16, color: Math.random() > 0.5 ? '#ff66ff' : '#cc66ff', size: Math.random() * 2 + 1.5 });
+            }
+            if (bullet.y + bullet.size >= groundY && prevY + bullet.size < groundY) {
+                createMuseImpactBurst(bullet.x, groundY);
+                bullets.splice(i, 1);
+                continue;
+            }
+        }
+
         // Remove bala se saiu da tela ou morreu
-        if (bullet.x < -20 || bullet.x > CANVAS_WIDTH + 20 || 
-            bullet.y < -20 || bullet.y > CANVAS_HEIGHT + 20 || 
+        if (bullet.x < -20 || bullet.x > CANVAS_WIDTH + 20 ||
+            bullet.y < -20 || bullet.y > CANVAS_HEIGHT + 20 ||
             bullet.life <= 0) {
             bullets.splice(i, 1);
         }
@@ -2076,7 +2099,29 @@ function getEnemyAimDirection(enemy) {
     const tx = posX + (frameWidth * scale) / 2;
     const ty = posY + (frameHeight * scale) / 2;
     const angle = Math.atan2(ty - sy, tx - sx) * 180 / Math.PI;
-    return { x: sx, y: sy, angle, speed: 5 };
+    const radians = angle * Math.PI / 180;
+    // Boca da arma: o tiro nasce na arma/mão, na frente do sprite, e não
+    // no centro do corpo (a "barriga"). O telegrafado também passa a sair
+    // da arma até o alvo (ele usa este mesmo ponto de origem).
+    let mx = sx, my = sy;
+    if (enemy.isMuse) {
+        // Medalhão: o raio roxo sai da borda do medalhão, na direção da mira.
+        const r = (PLAYER_RENDER_CONFIG.visual.targetVisibleHeight * (enemy.visualScale || 1)) / 2;
+        mx = sx + Math.cos(radians) * (r + 6);
+        my = sy + Math.sin(radians) * (r + 6);
+    } else if (enemy.renderMode === 'drone') {
+        // Drone: canhão na frente da imagem (a imagem é mais larga que a caixa).
+        const out = Math.max(w * 0.9, 46) + 6;
+        mx = sx + Math.cos(radians) * out;
+        my = sy + Math.sin(radians) * out;
+    } else {
+        // Soldado/robô/chefão: ponta da arma desenhada (drawEnemyWeapon).
+        const gunLength = enemy.weaponType === 'nuclear' ? 34 : (enemy.weaponType === 'laser' ? 30 : 25);
+        const dir = enemy.ai?.facingRight ? 1 : -1;
+        mx = sx + dir * (gunLength + 6);
+        my = sy;
+    }
+    return { x: mx, y: my, angle, speed: 5 };
 }
 
 function fireEnemyWeapon(enemy) {
@@ -2102,16 +2147,20 @@ function fireEnemyWeapon(enemy) {
     if (enemy.isBoss) {
         if (enemy.bossPattern === 'aimed') {
             const radians = aim.angle * Math.PI / 180;
-            createEnemyBullet(aim.x, aim.y, Math.cos(radians) * 12, Math.sin(radians) * 12, color, 12, bulletDamage, 'nuclear');
+            createEnemyBullet(aim.x, aim.y, Math.cos(radians) * 12, Math.sin(radians) * 12, color, 12, bulletDamage, 'nuclear', enemy.isMuse);
             enemy.bossPattern = 'fan';
+            // Tiro pesado mirado do Muse: tremor forte + rajada roxa na boca.
+            if (enemy.isMuse) { triggerMuseShake(5, 7); createMuseFireBurst(aim.x, aim.y); }
         } else {
             const fanCount = 5, fanSpread = 60;
             for (let i = 0; i < fanCount; i++) {
                 const angle = aim.angle - fanSpread / 2 + (fanSpread / (fanCount - 1)) * i;
                 const radians = angle * Math.PI / 180;
-                createEnemyBullet(aim.x, aim.y, Math.cos(radians) * weapon.speed, Math.sin(radians) * weapon.speed, color, bulletSize, bulletDamage, enemy.weaponType);
+                createEnemyBullet(aim.x, aim.y, Math.cos(radians) * weapon.speed, Math.sin(radians) * weapon.speed, color, bulletSize, bulletDamage, enemy.weaponType, enemy.isMuse);
             }
             enemy.bossPattern = 'aimed';
+            // Leque do Muse: tremor leve + rajada roxa na boca.
+            if (enemy.isMuse) { triggerMuseShake(3, 5); createMuseFireBurst(aim.x, aim.y); }
         }
     } else if (airborne) {
         // No ar: spread de 3 tiros inclinado para baixo (a frequência menor
@@ -2227,8 +2276,9 @@ function drawEnemyBombs() {
     }
 }
 
-// Criar bala inimiga
-function createEnemyBullet(x, y, vx, vy, color = '#ff4444', size = 3, damage = 20, weaponType = 'normal') {
+// Criar bala inimiga (isMuse = tiro do chefão Muse: ganha rastro roxo,
+// faíscas e explosão de impacto roxa).
+function createEnemyBullet(x, y, vx, vy, color = '#ff4444', size = 3, damage = 20, weaponType = 'normal', isMuse = false) {
     addBullet({
         x: x,
         y: y,
@@ -2239,7 +2289,8 @@ function createEnemyBullet(x, y, vx, vy, color = '#ff4444', size = 3, damage = 2
         weaponType: weaponType,
         type: 'enemy',
         size: size,
-        life: 120
+        life: 120,
+        isMuse: !!isMuse
     });
 }
 
@@ -3442,7 +3493,11 @@ function checkCollisions() {
                 bullet.x + bullet.size > playerRect.x &&
                 bullet.y < playerRect.y + playerRect.height &&
                 bullet.y + bullet.size > playerRect.y) {
-                
+
+                // Impacto do tiro do Muse: explosão roxa no ponto do acerto
+                // (vale também quando o escudo absorve o tiro).
+                if (bullet.isMuse) createMuseImpactBurst(bullet.x, bullet.y);
+
                 // === VERIFICAR ESCUDO PRIMEIRO ===
                 // Prioridade: Escudo inicial > Escudo normal
                 if (initialShieldActive || (shieldActive && shieldEnergy > 0)) {
@@ -3562,10 +3617,28 @@ function drawBullets() {
     for (const bullet of bullets) {
         // Pular balas inimigas (mantêm cor original)
         if (bullet.type === 'enemy') {
+            // Tiro do Muse: rastro luminoso roxo atrás do projétil.
+            if (bullet.isMuse) {
+                ctx.save();
+                const tl = 3.2;
+                const grad = ctx.createLinearGradient(bullet.x - bullet.vx * tl, bullet.y - bullet.vy * tl, bullet.x, bullet.y);
+                grad.addColorStop(0, 'rgba(255, 0, 255, 0)');
+                grad.addColorStop(1, 'rgba(255, 102, 255, 0.9)');
+                ctx.strokeStyle = grad;
+                ctx.lineWidth = Math.max(3, bullet.size * 0.9);
+                ctx.lineCap = 'round';
+                ctx.shadowColor = '#ff00ff';
+                ctx.shadowBlur = renderEffects ? 16 : 0;
+                ctx.beginPath();
+                ctx.moveTo(bullet.x - bullet.vx * tl, bullet.y - bullet.vy * tl);
+                ctx.lineTo(bullet.x, bullet.y);
+                ctx.stroke();
+                ctx.restore();
+            }
             ctx.save();
             ctx.fillStyle = bullet.color;
             ctx.shadowColor = bullet.color;
-            ctx.shadowBlur = renderEffects ? bullet.weaponType === 'nuclear' ? 18 : (bullet.weaponType === 'laser' ? 12 : 8) : 0;
+            ctx.shadowBlur = renderEffects ? (bullet.isMuse ? 24 : bullet.weaponType === 'nuclear' ? 18 : (bullet.weaponType === 'laser' ? 12 : 8)) : 0;
             ctx.beginPath();
             ctx.arc(bullet.x, bullet.y, bullet.size, 0, Math.PI * 2);
             ctx.fill();
@@ -3627,6 +3700,33 @@ function drawBullets() {
 // radial (ver getMuseBossSprite) — a borda some suavemente sobre o disco
 // escuro, sem corte circular duro. Se nenhum frame carregou, usa a foto
 // antiga com o recorte circular de antes.
+// === EFEITOS DE ATAQUE DO CHEFÃO MUSE (rodada 8) ===
+// Explosão roxa do impacto do tiro do Muse (na jogadora ou no chão):
+// flash roxo + partículas roxas. Usa o sistema de explosões/partículas
+// existente (o teto de PERF_LIMITS continua valendo).
+function createMuseImpactBurst(x, y) {
+    if (!renderEffects) return;
+    addExplosion({ x: x, y: y, size: 6, maxSize: 46, life: 16, maxLife: 16, color: '#ff00ff', inner: '#ffccff' });
+    const colors = ['#ff66ff', '#ff00ff', '#cc66ff', '#ffffff', '#aa00ff'];
+    for (let i = 0; i < 12; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 1 + Math.random() * 5;
+        addParticle({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1.2, life: 26, color: colors[i % colors.length], size: Math.random() * 3 + 2 });
+    }
+}
+
+// Rajada roxa na boca do canhão no instante do disparo do Muse:
+// flash pequeno + partículas roxas voando para todos os lados.
+function createMuseFireBurst(x, y) {
+    if (!renderEffects) return;
+    addExplosion({ x: x, y: y, size: 4, maxSize: 26, life: 10, maxLife: 10, color: '#ff00ff', inner: '#ffffff' });
+    for (let i = 0; i < 10; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 2 + Math.random() * 4;
+        addParticle({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 20, color: i % 3 === 0 ? '#ffffff' : '#ff66ff', size: Math.random() * 2.5 + 1.5 });
+    }
+}
+
 // Muse meio transparente, tipo fantasma: o medalhão e o disco escuro são
 // desenhados com 75% de opacidade para o fundo aparecer através dele. O
 // anel neon e o brilho ficam FORTES (opacidade total) para o chefão seguir
@@ -3720,6 +3820,52 @@ function drawMuseBoss(enemy, drawY, drawSize) {
     ctx.arc(mcx, mcy, r, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+
+    // Carregamento do ataque: energia roxa se acumulando ao redor do
+    // medalhão enquanto mira (attackT 0 → 1) e no instante do disparo.
+    // Soma ao telegrafado (linha + "!"), não o substitui.
+    if (state === 'attack' && renderEffects) {
+        const charge = attackT;
+        // Halo roxo crescente ao redor do medalhão.
+        ctx.save();
+        ctx.globalAlpha = 0.12 + 0.30 * charge;
+        ctx.strokeStyle = '#ff00ff';
+        ctx.lineWidth = 3 + 4 * charge;
+        ctx.shadowColor = '#ff00ff';
+        ctx.shadowBlur = 18 + 26 * charge;
+        ctx.beginPath();
+        ctx.arc(mcx, mcy, r * (1 + 0.10 * charge), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        // Orbes de energia orbitando e convergindo para o medalhão.
+        const orbs = 5;
+        for (let i = 0; i < orbs; i++) {
+            const oa = time * 3 + (i * Math.PI * 2) / orbs;
+            const or = r + 16 * (1 - charge);
+            const ox = mcx + Math.cos(oa) * or;
+            const oy = mcy + Math.sin(oa) * or * 0.85;
+            ctx.save();
+            ctx.globalAlpha = 0.55 + 0.45 * charge;
+            ctx.fillStyle = '#ff66ff';
+            ctx.shadowColor = '#ff00ff';
+            ctx.shadowBlur = 12 + 10 * charge;
+            ctx.beginPath();
+            ctx.arc(ox, oy, 3 + 3 * charge, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        // Brilho na boca do disparo (de onde o raio vai sair).
+        const aimNow = getEnemyAimDirection(enemy);
+        ctx.save();
+        ctx.globalAlpha = 0.3 + 0.6 * charge;
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#ff00ff';
+        ctx.shadowBlur = 20;
+        ctx.beginPath();
+        ctx.arc(aimNow.x, aimNow.y, 4 + 6 * charge, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
 }
 
 function drawEnemyWeapon(enemy, drawY, drawSize) {
@@ -3805,10 +3951,11 @@ function drawDrone(enemy, time) {
         ctx.beginPath(); ctx.ellipse(cx, cy, w / 2 - 2, h / 2 - 2, 0, 0, Math.PI * 2); ctx.stroke();
     }
     // Flash do tiro na direção da mira (mirando ou no instante do disparo).
+    // Na boca do canhão — mesmo ponto de onde o tiro nasce (getEnemyAimDirection).
     if (enemy.aimTimer > 0 || enemy.weaponFlash > 0) {
         const aim = getEnemyAimDirection(enemy);
-        const fx = cx + Math.cos(aim.angle * Math.PI / 180) * (w / 2 + 8);
-        const fy = cy + Math.sin(aim.angle * Math.PI / 180) * (h / 2 + 4);
+        const fx = aim.x;
+        const fy = aim.y;
         ctx.save();
         ctx.globalAlpha = enemy.weaponFlash > 0 ? enemy.weaponFlash / 6 : 0.6;
         ctx.fillStyle = '#fff7a8';
@@ -4220,13 +4367,13 @@ function drawExplosions() {
         ctx.globalAlpha = alpha;
         
         // Círculo de explosão
-        ctx.fillStyle = '#ff6644';
+        ctx.fillStyle = explosion.color || '#ff6644';
         ctx.beginPath();
         ctx.arc(explosion.x, explosion.y, explosion.size, 0, Math.PI * 2);
         ctx.fill();
-        
+
         // Círculo interno mais claro
-        ctx.fillStyle = '#ffaa44';
+        ctx.fillStyle = explosion.inner || '#ffaa44';
         ctx.beginPath();
         ctx.arc(explosion.x, explosion.y, explosion.size * 0.6, 0, Math.PI * 2);
         ctx.fill();
@@ -4861,7 +5008,11 @@ function drawShield() {
     for (let i = 0; i < numLines; i++) {
         const angle = (time + i * Math.PI / (numLines/2)) % (Math.PI * 2);
         
-        ctx.strokeStyle = `rgba(255, 255, 255, ${0.7 * currentEnergy})`;
+        // Linhas de energia na COR do escudo (não brancas): o aro branco ao
+        // redor do sprite era estas linhas brancas + a borda brilhante do
+        // escudo inicial — o anel continua indicando a proteção, mas agora
+        // na cor do escudo (ciano/dourado) e mais suave.
+        ctx.strokeStyle = `rgba(${shieldColor[0]}, ${shieldColor[1]}, ${shieldColor[2]}, ${0.45 * currentEnergy})`;
         ctx.lineWidth = initialShieldActive ? 3 : 2;
         ctx.beginPath();
         ctx.moveTo(
@@ -5551,6 +5702,17 @@ function gameLoop(currentTime) {
 
     // Limpa a tela
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // Tremor de tela do ataque do Muse: o mundo inteiro treme por alguns
+    // quadros (o restore fica antes de drawHUD, então o HUD fica parado).
+    let museShakeOX = 0, museShakeOY = 0;
+    if (renderEffects && museShakeFrames > 0) {
+        museShakeFrames--;
+        museShakeOX = (Math.random() - 0.5) * 2 * museShakeMag;
+        museShakeOY = (Math.random() - 0.5) * 2 * museShakeMag;
+    }
+    ctx.save();
+    ctx.translate(museShakeOX, museShakeOY);
     
     // === ATUALIZAR SISTEMA DE FASES ===
     updateGamePhase();
@@ -5662,6 +5824,8 @@ function gameLoop(currentTime) {
         drawPlayer();
     }
 
+    ctx.restore(); // Fim do tremor de tela — o HUD fica parado.
+
     // Desenha HUD
     drawHUD();
     
@@ -5712,6 +5876,8 @@ function restartGame() {
     isInSpecialAnim = false;
     gameOverStuckFrames = 0;
     pauseStartFrameNow = 0;
+    museShakeFrames = 0;
+    museShakeMag = 0;
     posX = 100;
 
     // Resetar mira 360°
