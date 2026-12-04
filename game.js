@@ -31,6 +31,10 @@ const PLAYER_RENDER_CONFIG = {
     }
 };
 
+// Teto de vidas: nenhuma recompensa pode deixar o jogador com mais de
+// 5 vidas no total (vidas iniciais: 3).
+const MAX_LIVES = 5;
+
 // Sistema de jogo inspirado no Contra
 const gameState = {
     score: 0,
@@ -1811,6 +1815,21 @@ function advanceEnemyAnimation(enemy) {
     }
 }
 
+// Dano a um inimigo pelo caminho normal (o mesmo das balas e da corrente):
+// tira o HP, reage com a animação 'hit' e só mata quando o HP zera.
+function damageEnemy(enemy, damage) {
+    if (!enemy || enemy.isDying) return;
+    enemy.health -= damage;
+    if (enemy.health <= 0) {
+        beginEnemyDeath(enemy);
+    } else if (enemy.anim) {
+        enemy.hitTimer = 48;
+        enemy.anim.state = 'hit';
+        enemy.anim.frameIndex = 0;
+        enemy.anim.frameCounter = 0;
+    }
+}
+
 function beginEnemyDeath(enemy) {
     if (enemy.isDying) return;
     enemy.isDying = true;
@@ -1829,7 +1848,9 @@ function beginEnemyDeath(enemy) {
     gameState.enemiesDefeated++;
     if (enemy.isBoss) {
         gameState.bossesDefeated++;
-        gameState.lives += 10;
+        // Recompensa de chefão: +1 vida, com teto de 5 vidas no total
+        // (antes eram +10 vidas por chefão — o contador inflava até 70+).
+        gameState.lives = Math.min(MAX_LIVES, gameState.lives + 1);
         for (const key in weapons) {
             if (typeof weapons[key].ammo === 'number') weapons[key].currentAmmo = 5000;
         }
@@ -3606,6 +3627,13 @@ function drawBullets() {
 // radial (ver getMuseBossSprite) — a borda some suavemente sobre o disco
 // escuro, sem corte circular duro. Se nenhum frame carregou, usa a foto
 // antiga com o recorte circular de antes.
+// Muse meio transparente, tipo fantasma: o medalhão e o disco escuro são
+// desenhados com 75% de opacidade para o fundo aparecer através dele. O
+// anel neon e o brilho ficam FORTES (opacidade total) para o chefão seguir
+// bem visível no meio do combate. Só o Muse muda — os chefões das fases
+// 1–7 (sprites normais) não usam esta função.
+const MUSE_GHOST_ALPHA = 0.75;
+
 function drawMuseBoss(enemy, drawY, drawSize) {
     const w = enemy.w || enemy.size;
     const time = (frameNow || 0) * 0.001;
@@ -3634,7 +3662,9 @@ function drawMuseBoss(enemy, drawY, drawSize) {
     const scalePulse = 1 + 0.05 * attackT + 0.02 * Math.sin(time * 2.2);
 
     // Disco escuro atrás (o fundo escuro do frame some nele) + brilho.
+    // Translúcido (fantasma): o fundo aparece através do disco.
     ctx.save();
+    ctx.globalAlpha = MUSE_GHOST_ALPHA;
     ctx.shadowColor = '#ff00ff';
     ctx.shadowBlur = renderEffects ? (state === 'attack' ? 42 : 30) : 0;
     ctx.beginPath();
@@ -3644,14 +3674,17 @@ function drawMuseBoss(enemy, drawY, drawSize) {
     ctx.restore();
 
     // Frame animado com borda suave (medalhão); fallback para a foto antiga.
+    // Translúcido também (fantasma) — o anel neon abaixo continua forte.
     const sprite = getMuseBossSprite(state);
     if (sprite) {
         const d = r * 2 * scalePulse;
         ctx.save();
+        ctx.globalAlpha = MUSE_GHOST_ALPHA;
         ctx.drawImage(sprite, mcx - d / 2, mcy - d / 2, d, d);
         ctx.restore();
     } else if (museBossImg.complete && museBossImg.naturalWidth > 0) {
         ctx.save();
+        ctx.globalAlpha = MUSE_GHOST_ALPHA;
         ctx.beginPath();
         ctx.arc(mcx, mcy, r - 3, 0, Math.PI * 2);
         ctx.clip();
@@ -4319,19 +4352,28 @@ function activateBomb() {
     
     console.log(`💣 BOMBA ATIVADA! Bombas restantes: ${bombCount}`);
     
-    // === DESTRUIR TODOS OS INIMIGOS ===
-    // Passa por beginEnemyDeath — o mesmo caminho das mortes por tiro: cada
-    // morte conta em "Inimigos derrotados", soma os pontos do tipo (soldado
-    // 100, robô 200, drone 150, chefão 1000) e, se for o chefão, dispara a
-    // vitória da fase. Antes a bomba removia os inimigos direto (splice)
-    // sem contar nada — era o erro do contador baixo no Game Over (a bomba
-    // somava pontos sem registrar as mortes). A explosão e o som de cada
-    // morte já vêm do beginEnemyDeath; a animação de morte (~0,7 s) roda
-    // antes da remoção, como nas mortes por tiro.
+    // === DESTRUIR OS INIMIGOS COMUNS; FERIR O CHEFÃO ===
+    // Inimigos comuns passam por beginEnemyDeath — o mesmo caminho das
+    // mortes por tiro: cada morte conta em "Inimigos derrotados", soma os
+    // pontos do tipo (soldado 100, robô 200, drone 150) e a explosão e o som
+    // de cada morte já vêm do beginEnemyDeath. O CHEFÃO não morre com a
+    // bomba: leva 25% do HP máximo como dano normal (damageEnemy) e só morre
+    // quando o HP zera de verdade — e só aí dispara a vitória da fase.
+    // (Antes a bomba matava o chefão com 100% de vida de uma vez, o que
+    // deixava as lutas de chefão triviais.)
     let enemiesDestroyed = 0;
+    let bossHit = false;
     for (let i = enemies.length - 1; i >= 0; i--) {
         const enemy = enemies[i];
         if (enemy.isDying) continue;
+        if (enemy.isBoss) {
+            const bossDamage = Math.max(1, Math.round(enemy.maxHealth * 0.25));
+            damageEnemy(enemy, bossDamage);
+            createExplosion(enemy.x + (enemy.w || enemy.size) / 2,
+                enemy.y + (enemy.h || enemy.size) / 2, 50);
+            bossHit = true;
+            continue;
+        }
         enemiesDestroyed++;
         beginEnemyDeath(enemy);
     }
@@ -4349,7 +4391,8 @@ function activateBomb() {
     // === CRIAR EFEITO VISUAL DA BOMBA ===
     createBombExplosionEffect();
     
-    console.log(`💥 Bomba destruiu ${enemiesDestroyed} inimigos e ${bulletCount} projéteis!`);
+    console.log(`💥 Bomba destruiu ${enemiesDestroyed} inimigos e ${bulletCount} projéteis!` +
+        (bossHit ? ' (chefão atingido: -25% HP)' : ''));
 }
 
 // === NOVO SISTEMA DE DISCO DE LAVA FLUTUANTE ===
