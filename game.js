@@ -54,17 +54,16 @@ const gameState = {
 // Progressão baseada nas oito áreas do Contra NES, usando os assets próprios do projeto.
 // Cada área muda o tema, o ritmo e a pressão dos inimigos sem depender dos gráficos do ROM.
 const CONTRA_STAGES = [
-    // sky: gradiente do céu [topo, base]; astro: sol/lua do céu; mid/near:
-    // tipos de silhueta procedural (camada do meio / próxima); life: vida
-    // ambiente animada da área (ver initBackgroundLife).
-    { name: 'Selva', subtitle: 'Entrada na ilha', color: '#527a3d', accent: '#b5d66a', duration: 60, enemyRate: 1.00, fx: 'clouds', sky: ['#0e2a1e', '#3f6b4a'], astro: { type: 'sun', color: '#ffd76a' }, mid: 'jungle', near: 'fog', life: ['birds', 'fog', 'fireflies'] },
-    { name: 'Base 1', subtitle: 'Muralha exterior', color: '#405267', accent: '#82b4d6', duration: 65, enemyRate: 1.08, fx: 'embers', sky: ['#1c2733', '#4a5a6a'], astro: { type: 'moon', color: '#dfe9f5' }, mid: 'towers', near: 'rubble', life: ['searchlight', 'smoke', 'beacons'] },
-    { name: 'Cachoeira', subtitle: 'Travessia vertical', color: '#286b78', accent: '#65d8d0', duration: 70, enemyRate: 1.12, fx: 'rain', sky: ['#0a2e3a', '#2a7a8c'], astro: { type: 'sun', color: '#cfeeff' }, mid: 'mountains', near: 'water', life: ['shimmer', 'mist', 'lightning'] },
-    { name: 'Base 2', subtitle: 'Corredor blindado', color: '#5b4141', accent: '#e09a73', duration: 70, enemyRate: 1.18, fx: 'grid', sky: ['#2e1a12', '#7a4a30'], astro: { type: 'sun', color: '#ff9a5a' }, mid: 'city', near: 'pipes', life: ['flyby', 'beacons', 'searchlight'] },
-    { name: 'Campo de Neve', subtitle: 'Frente congelada', color: '#657b91', accent: '#e4f3ff', duration: 75, enemyRate: 1.22, fx: 'snow', sky: ['#101c2e', '#5a7ba6'], astro: { type: 'moon', color: '#eaf4ff' }, mid: 'mountains', near: 'snowdrifts', life: ['aurora', 'fog', 'beacons'] },
-    { name: 'Zona de Energia', subtitle: 'Reator central', color: '#60447c', accent: '#ed9cff', duration: 75, enemyRate: 1.28, fx: 'neon', sky: ['#160a2e', '#4a1e6e'], astro: { type: 'moon', color: '#c9a0ff' }, mid: 'reactor', near: 'pipes', life: ['arcs', 'orbs', 'beacons'] },
-    { name: 'Hangar', subtitle: 'Núcleo mecânico', color: '#6a4f35', accent: '#f0bd62', duration: 80, enemyRate: 1.34, fx: 'stars', sky: ['#241708', '#8a5a24'], astro: { type: 'sun', color: '#ffb85a' }, mid: 'cranes', near: 'crates', life: ['flyby', 'fog', 'beacons'] },
-    { name: 'Fortaleza Alienígena', subtitle: 'Batalha final', color: '#542c58', accent: '#ff8ee8', duration: 90, enemyRate: 1.42, fx: 'neonGrid', sky: ['#12041f', '#4a1060'], astro: { type: 'none', color: '#ff8ee8' }, mid: 'spires', near: 'crystals', life: ['flyby', 'orbs', 'aurora'] }
+    // bg: imagem de fundo da área (Golden Axe, pixel art 16-bit, uma por
+    // fase) — a imagem é O fundo, sem camadas procedurais por cima.
+    { name: 'Selva', subtitle: 'Entrada na ilha', accent: '#b5d66a', duration: 60, enemyRate: 1.00, bg: 'assets/fundo-selva.jpg' },
+    { name: 'Base 1', subtitle: 'Muralha exterior', accent: '#82b4d6', duration: 65, enemyRate: 1.08, bg: 'assets/fundo-base1.jpg' },
+    { name: 'Cachoeira', subtitle: 'Travessia vertical', accent: '#65d8d0', duration: 70, enemyRate: 1.12, bg: 'assets/fundo-cachoeira.jpg' },
+    { name: 'Base 2', subtitle: 'Corredor blindado', accent: '#e09a73', duration: 70, enemyRate: 1.18, bg: 'assets/fundo-base2.jpg' },
+    { name: 'Campo de Neve', subtitle: 'Frente congelada', accent: '#e4f3ff', duration: 75, enemyRate: 1.22, bg: 'assets/fundo-neve.jpg' },
+    { name: 'Zona de Energia', subtitle: 'Reator central', accent: '#ed9cff', duration: 75, enemyRate: 1.28, bg: 'assets/fundo-energia.jpg' },
+    { name: 'Hangar', subtitle: 'Núcleo mecânico', accent: '#f0bd62', duration: 80, enemyRate: 1.34, bg: 'assets/fundo-hangar.jpg' },
+    { name: 'Fortaleza Alienígena', subtitle: 'Batalha final', accent: '#ff8ee8', duration: 90, enemyRate: 1.42, bg: 'assets/fundo-fortaleza.jpg' }
 ];
 
 function getCurrentStage() {
@@ -286,19 +285,18 @@ for (const [folder, frames] of Object.entries({
     });
 }
 
-// Imagens de fundo
-const backgroundImg = new Image();
-backgroundImg.src = 'assets/fundo 2d melhor fase 2.png';
+// Imagens de fundo: uma por fase (Golden Axe, pixel art 16-bit), carregadas
+// a partir do campo `bg` de cada área em CONTRA_STAGES.
+const stageBackgroundImgs = CONTRA_STAGES.map(stage => {
+    const img = new Image();
+    img.src = stage.bg;
+    return img;
+});
 
-const backgroundImgA = new Image();
-backgroundImgA.src = 'assets/fundo 2d a.png';
-
-// === NOVA IMAGEM DA FASE 2 ===
-const backgroundImgPhase2 = new Image();
-backgroundImgPhase2.src = 'assets/fundo 2d melhor fase 2.png';
-
-const sceneImg = new Image();
-sceneImg.src = 'assets/cena01.jpg';
+// Drone de ataque: quadricóptero com 4 motores (PNG com transparência, o
+// preto foi removido no pré-processamento) — ver drawDrone.
+const droneImg = new Image();
+droneImg.src = 'assets/drone.png';
 
 // Imagem do chefão final: o Muse (avatar Jolly). Se falhar ao carregar, o
 // chefão da Fortaleza usa o sprite normal (ver drawEnemies).
@@ -560,6 +558,7 @@ const lavaColors = [
 // === NOVAS VARIÁVEIS PARA ANIMAÇÕES ESPECIAIS ===
 let specialAnimTimer = 0;  // Timer para animações especiais
 let isInSpecialAnim = false;  // Flag para controlar animações especiais
+let gameOverStuckFrames = 0; // Contador de segurança: Game Over preso atrás da animação de morte
 let previousAnim = 'idle_noweapon';  // Para voltar à animação anterior
 
 // Sistema de armas especiais/correntes
@@ -2267,6 +2266,9 @@ function updateParticles() {
 }
 
 // Função para desenhar o fundo com scroll
+// Fundo da fase: A imagem de fundo da área atual (Golden Axe), limpa, sem
+// camadas por cima. A imagem rola com backgroundX (parallax 1×) e se repete
+// para o scroll infinito; cobre do topo até o piso.
 function drawBackground() {
     // Atualiza posição do fundo se estiver movendo
     if (backgroundScrolling) {
@@ -2276,678 +2278,33 @@ function drawBackground() {
             backgroundX += backgroundSpeed;
         }
     }
-    
-    // Desenha o fundo principal (repetindo para criar scroll infinito)
+
+    const stage = getCurrentStage();
+    const stageIndex = Math.max(0, Math.min(CONTRA_STAGES.length - 1, gameState.currentPhase - 1));
+    const stageImg = stageBackgroundImgs[stageIndex];
+
     const bgWidth = CANVAS_WIDTH;
     const bgHeight = CANVAS_HEIGHT;
-    
-    // Calcula quantas repetições do fundo são necessárias
     const numRepeats = Math.ceil(CANVAS_WIDTH / bgWidth) + 2;
-    
-    // Calcular onde começa o piso para posicionar o "fundo 2d melhor" acima
+
+    // Calcular onde começa o piso para posicionar o fundo acima dele.
     const groundLevel = CANVAS_HEIGHT - (frameHeight * scale) - 20;
     const backgroundLayerHeight = groundLevel; // Altura da camada de fundo (até o piso)
-    
-    // Parallax: a cena ao fundo move a 0,5×; a camada da fase, a 1×.
-    const sceneOffset = (backgroundX * 0.5) % bgWidth;
-    for (let i = -1; i < numRepeats; i++) {
-        const x = (backgroundX % bgWidth) + (i * bgWidth);
-        const sceneX = sceneOffset + (i * bgWidth);
 
-        // Desenha a cena01 como primeiro plano (com menos transparência)
-        if (sceneImg.complete) {
-            ctx.globalAlpha = 0.9; // Diminuir transparência (era 1.0)
-            ctx.drawImage(sceneImg, sceneX, 0, bgWidth, bgHeight);
-            ctx.globalAlpha = 1.0;
-        }
-        
-        // === SISTEMA DE FASES: ESCOLHER FUNDO BASEADO NA FASE ATUAL ===
-        let currentBackgroundImg = backgroundImg; // Fase 1 padrão
-        
-        if (gameState.currentPhase === 2 && backgroundImgPhase2.complete) {
-            currentBackgroundImg = backgroundImgPhase2; // Fase 2
-        }
-        
-        // Sobrepõe o fundo da fase atual apenas acima do piso
-        if (currentBackgroundImg.complete) {
-            ctx.globalAlpha = 0.8; // Aumentar um pouco a transparência desta camada
-            // Desenhar apenas a parte que fica acima do piso
+    if (stageImg && stageImg.complete && stageImg.naturalWidth > 0) {
+        for (let i = -1; i < numRepeats; i++) {
+            const x = (backgroundX % bgWidth) + (i * bgWidth);
             ctx.drawImage(
-                currentBackgroundImg, 
-                0, 0, currentBackgroundImg.width, currentBackgroundImg.height, // Fonte completa
-                x, 0, bgWidth, backgroundLayerHeight // Destino: da posição x, y=0, até o nível do piso
+                stageImg,
+                0, 0, stageImg.naturalWidth, stageImg.naturalHeight,
+                x, 0, bgWidth, backgroundLayerHeight
             );
-            ctx.globalAlpha = 1.0;
         }
-    }
-
-    // Filtro cromático leve para diferenciar as áreas sem sobrecarregar o Canvas.
-    const stage = getCurrentStage();
-    if (stage) {
-        ctx.save();
-        ctx.globalAlpha = 0.20;
-        ctx.fillStyle = stage.color;
-        ctx.fillRect(0, 0, CANVAS_WIDTH, backgroundLayerHeight);
-        ctx.globalAlpha = 0.18;
-        ctx.fillStyle = stage.accent;
-        for (let x = (backgroundX % 90) - 90; x < CANVAS_WIDTH + 90; x += 90) {
-            ctx.fillRect(x, backgroundLayerHeight * 0.18, 2, backgroundLayerHeight * 0.7);
-        }
-        ctx.restore();
-    }
-
-    // Camadas animadas anos 80 (partículas + grade neon + sol alienígena).
-    drawBackgroundFX();
-}
-
-// === FUNDOS DINÂMICOS ANOS 80 (synthwave/arcade) ===
-// Partículas leves por área (nuvens, chuva, neve, estrelas, brasas) + grade
-// neon no chão e sol listrado na Fortaleza. Tudo procedural, sem novas
-// imagens, com limite próprio em PERF_LIMITS.bgParticles.
-const bgParticles = [];
-let bgFXStage = 0;
-
-function newBackgroundParticle(fx, spreadY = false) {
-    const p = {
-        type: fx,
-        x: Math.random() * CANVAS_WIDTH,
-        y: spreadY ? Math.random() * CANVAS_HEIGHT : -10,
-        vx: 0, vy: 0, size: 2, alpha: 0.5,
-        seed: Math.random() * Math.PI * 2
-    };
-    if (fx === 'clouds') {
-        p.y = Math.random() * CANVAS_HEIGHT * 0.35;
-        p.vx = -(0.2 + Math.random() * 0.3);
-        p.size = 60 + Math.random() * 90;
-        p.alpha = 0.14 + Math.random() * 0.10;
-    } else if (fx === 'rain') {
-        p.vx = -2 - Math.random() * 2;
-        p.vy = 13 + Math.random() * 6;
-        p.size = 10 + Math.random() * 10;
-        p.alpha = 0.25 + Math.random() * 0.2;
-    } else if (fx === 'snow') {
-        p.vx = (Math.random() - 0.5) * 0.6;
-        p.vy = 1 + Math.random() * 1.4;
-        p.size = 1.5 + Math.random() * 2.5;
-        p.alpha = 0.5 + Math.random() * 0.4;
-    } else if (fx === 'stars') {
-        p.y = Math.random() * CANVAS_HEIGHT * 0.5;
-        p.size = 1 + Math.random() * 1.8;
-        p.alpha = 0.3 + Math.random() * 0.6;
     } else {
-        // Brasas / faíscas neon subindo (embers, neon, neonGrid)
-        p.vx = (Math.random() - 0.5) * 0.4;
-        p.vy = -(0.4 + Math.random() * 1.1);
-        p.size = 1.5 + Math.random() * 2.5;
-        p.alpha = 0.4 + Math.random() * 0.4;
-    }
-    return p;
-}
-
-function initBackgroundFX() {
-    bgParticles.length = 0;
-    const stage = getCurrentStage();
-    const fx = stage?.fx || 'clouds';
-    const counts = { clouds: 8, embers: 40, rain: 90, grid: 0, snow: 80, neon: 50, stars: 70, neonGrid: 40 };
-    const count = Math.min(counts[fx] || 0, PERF_LIMITS.bgParticles);
-    for (let i = 0; i < count; i++) {
-        bgParticles.push(newBackgroundParticle(fx, true));
-    }
-    bgFXStage = gameState.currentPhase;
-    // Camadas procedurais e vida ambiente da área (fundos vivos).
-    initBackgroundLayers();
-    initBackgroundLife();
-}
-
-function updateBackgroundFX() {
-    if (bgFXStage !== gameState.currentPhase) initBackgroundFX();
-    updateBackgroundLife();
-    const stage = getCurrentStage();
-    const fx = stage?.fx || 'clouds';
-    for (let i = bgParticles.length - 1; i >= 0; i--) {
-        const p = bgParticles[i];
-        p.x += p.vx;
-        p.y += p.vy;
-        if (p.type === 'snow') p.x += Math.sin((frameNow || 0) * 0.001 + p.seed) * 0.3;
-        // Reciclar ao sair da tela
-        if (p.y > CANVAS_HEIGHT + 20 || p.y < -30 || p.x < -120 || p.x > CANVAS_WIDTH + 120) {
-            const fresh = newBackgroundParticle(fx);
-            if (fx === 'clouds' || fx === 'stars') {
-                fresh.x = Math.random() * CANVAS_WIDTH;
-                fresh.y = fx === 'stars' ? Math.random() * CANVAS_HEIGHT * 0.5 : Math.random() * CANVAS_HEIGHT * 0.35;
-            } else if (fx === 'embers' || fx === 'neon' || fx === 'neonGrid') {
-                fresh.x = Math.random() * CANVAS_WIDTH;
-                fresh.y = CANVAS_HEIGHT + 10;
-            }
-            bgParticles[i] = fresh;
-        }
-    }
-}
-
-function drawBackgroundFX() {
-    const stage = getCurrentStage();
-    if (!stage) return;
-    const fx = stage.fx || 'clouds';
-    const time = (frameNow || 0) * 0.001;
-    const groundLevel = CANVAS_HEIGHT - (frameHeight * scale) - 20;
-
-    // Fundos vivos: céu + astro, silhueta do meio (0,25×) e silhueta próxima
-    // (0,6×), e a vida ambiente da área — tudo por cima da imagem de base.
-    drawStageSky(stage, groundLevel, time);
-    if (bgLayers) {
-        drawSilhouetteStrip(bgLayers.mid, groundLevel, 0.25, 0.62, time, stage);
-        drawSilhouetteStrip(bgLayers.near, groundLevel + 10, 0.6, 0.78, time, stage);
-    }
-    drawBackgroundLife(stage, groundLevel, time);
-
-    // Grade neon no chão (Zona de Energia, Fortaleza e, sutil, Base 2).
-    if (fx === 'neon' || fx === 'neonGrid' || fx === 'grid') {
-        const gridAlpha = fx === 'grid' ? 0.10 : 0.22;
-        const gy = CANVAS_HEIGHT - (frameHeight * scale) - 20; // nível do chão
-        ctx.save();
-        ctx.strokeStyle = stage.accent;
-        ctx.globalAlpha = gridAlpha;
-        ctx.lineWidth = 1;
-        for (let i = 0; i < 6; i++) {
-            const yy = gy + 4 + i * i * 3.2;
-            ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(CANVAS_WIDTH, yy); ctx.stroke();
-        }
-        const spacing = 70;
-        const offset = (backgroundX * 0.6) % spacing;
-        for (let x = -spacing + offset; x < CANVAS_WIDTH + spacing; x += spacing) {
-            ctx.beginPath();
-            ctx.moveTo(x, gy);
-            ctx.lineTo(x + (x - CANVAS_WIDTH / 2) * 0.35, CANVAS_HEIGHT);
-            ctx.stroke();
-        }
-        ctx.restore();
-    }
-
-    // Sol listrado synthwave (só na Fortaleza, o céu alienígena).
-    if (fx === 'neonGrid') {
-        const sunX = CANVAS_WIDTH * 0.78, sunY = CANVAS_HEIGHT * 0.22, sunR = 64;
-        ctx.save();
-        ctx.globalAlpha = 0.4;
-        ctx.beginPath(); ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2); ctx.clip();
-        const grad = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
-        grad.addColorStop(0, '#ff9a00');
-        grad.addColorStop(0.55, '#ff2e88');
-        grad.addColorStop(1, '#8B00FF');
-        ctx.fillStyle = grad;
-        ctx.fillRect(sunX - sunR, sunY - sunR, sunR * 2, sunR * 2);
-        ctx.fillStyle = '#1a0b2e';
-        for (let i = 0; i < 5; i++) {
-            ctx.fillRect(sunX - sunR, sunY + 6 + i * 11, sunR * 2, 3 + i * 1.6);
-        }
-        ctx.restore();
-    }
-
-    // Partículas da área
-    for (const p of bgParticles) {
-        if (p.type === 'clouds') {
-            ctx.save();
-            ctx.globalAlpha = p.alpha;
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.ellipse(p.x, p.y, p.size, p.size * 0.32, 0, 0, Math.PI * 2);
-            ctx.ellipse(p.x + p.size * 0.5, p.y + 6, p.size * 0.6, p.size * 0.26, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-        } else if (p.type === 'rain') {
-            ctx.save();
-            ctx.globalAlpha = p.alpha;
-            ctx.strokeStyle = '#9fd8ff';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
-            ctx.lineTo(p.x + p.vx * 1.6, p.y + p.size);
-            ctx.stroke();
-            ctx.restore();
-        } else if (p.type === 'snow') {
-            ctx.save();
-            ctx.globalAlpha = p.alpha;
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        } else if (p.type === 'stars') {
-            const twinkle = 0.4 + 0.6 * Math.abs(Math.sin(time * 1.5 + p.seed));
-            ctx.save();
-            ctx.globalAlpha = p.alpha * twinkle;
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        } else {
-            // Brasas / faíscas neon subindo
-            const pulse = 0.5 + 0.5 * Math.sin(time * 3 + p.seed);
-            ctx.save();
-            ctx.globalAlpha = p.alpha * pulse;
-            ctx.fillStyle = stage.accent;
-            ctx.shadowColor = stage.accent;
-            ctx.shadowBlur = renderEffects ? 8 : 0;
-            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        }
-    }
-}
-
-// === FUNDOS VIVOS — CAMADAS PROCEDURAIS E VIDA AMBIENTE ===
-// Segunda camada do trabalho de fundos: além da imagem de base e das
-// partículas, cada área ganha 3 camadas desenhadas em canvas — céu com astro,
-// silhueta intermediária e silhueta próxima — com parallax próprio, mais vida
-// ambiente animada (pássaros, drones distantes, holofotes, aurora, relâmpagos,
-// arcos de energia). Tudo procedural, sem novas imagens; as faixas de
-// silhueta são geradas com RNG semeado por área (não piscam nem mudam).
-const BG_STRIP = 2400; // largura virtual das faixas de silhueta (repete em loop)
-let bgLayers = null; // { mid: [...segmentos], near: [...] }
-const bgLife = []; // entidades ambientes da área atual
-let bgLightning = { next: 5000, flash: 0 }; // relâmpago da Cachoeira (ms)
-let bgArc = { next: 3000, life: 0, points: [] }; // arco de energia (Zona de Energia)
-
-function mulberry32(seed) {
-    let a = seed >>> 0;
-    return function() {
-        a |= 0; a = (a + 0x6D2B79F5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-// Gera uma faixa de silhueta (meio ou perto) para o tipo da área.
-function buildSilhouetteStrip(midType, rng, near) {
-    const segs = [];
-    let x = 0;
-    while (x < BG_STRIP) {
-        if (near) {
-            const roll = rng();
-            if (roll < 0.4) { // colina / duna suave
-                const w = 220 + rng() * 220, h = 26 + rng() * 34;
-                segs.push({ kind: 'hill', x, w, h }); x += w * (0.6 + rng() * 0.4);
-            } else if (roll < 0.7) { // bloco baixo (caixa, entulho, tubo)
-                const w = 50 + rng() * 90, h = 18 + rng() * 34;
-                segs.push({ kind: 'rect', x, w, h, windows: [] }); x += w + 10 + rng() * 40;
-            } else { // pico / cristal
-                const w = 40 + rng() * 60, h = 30 + rng() * 50;
-                segs.push({ kind: 'tri', x, w, h }); x += w * (0.6 + rng() * 0.5);
-            }
-            continue;
-        }
-        if (midType === 'mountains') {
-            const w = 170 + rng() * 220, h = 90 + rng() * 150;
-            segs.push({ kind: 'tri', x, w, h }); x += w * (0.55 + rng() * 0.3);
-        } else if (midType === 'jungle') {
-            const w = 90 + rng() * 120, h = 70 + rng() * 110;
-            segs.push({ kind: 'tree', x, w, h, r: 26 + rng() * 30 }); x += w * (0.5 + rng() * 0.4);
-        } else if (midType === 'spires') {
-            const w = 50 + rng() * 70, h = 140 + rng() * 170;
-            segs.push({ kind: 'spire', x, w, h }); x += w * (0.6 + rng() * 0.5);
-        } else if (midType === 'reactor') {
-            if (rng() < 0.55) {
-                const w = 90 + rng() * 60, h = 120 + rng() * 70;
-                segs.push({ kind: 'reactor', x, w, h }); x += w + 20 + rng() * 50;
-            } else {
-                const w = 70 + rng() * 80, h = 90 + rng() * 90;
-                segs.push({ kind: 'tri', x, w, h }); x += w * 0.6;
-            }
-        } else if (midType === 'cranes') {
-            const w = 130 + rng() * 90, h = 130 + rng() * 70;
-            segs.push({ kind: 'crane', x, w, h, hook: rng() * 0.6 + 0.2 }); x += w + 30 + rng() * 60;
-        } else {
-            // city / towers: prédios com janelas acesas e farol vermelho no topo.
-            const w = 50 + rng() * 90, h = 60 + rng() * 150;
-            const windows = [];
-            const cols = Math.max(2, Math.floor(w / 18)), rows = Math.max(2, Math.floor(h / 22));
-            for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
-                if (rng() < 0.35) windows.push({ dx: 6 + c * 16, dy: 8 + r * 20, seed: rng() * 6.28 });
-            }
-            segs.push({ kind: 'rect', x, w, h, windows, beacon: rng() < 0.4 });
-            x += w + 6 + rng() * 30;
-        }
-    }
-    return segs;
-}
-
-function initBackgroundLayers() {
-    const stage = getCurrentStage();
-    const seed = gameState.currentPhase * 7919 + 13;
-    const rng = mulberry32(seed);
-    bgLayers = {
-        mid: buildSilhouetteStrip(stage?.mid || 'mountains', rng, false),
-        near: buildSilhouetteStrip(stage?.near || 'fog', rng, true)
-    };
-}
-
-function initBackgroundLife() {
-    bgLife.length = 0;
-    const stage = getCurrentStage();
-    const life = stage?.life || [];
-    const groundLevel = CANVAS_HEIGHT - (frameHeight * scale) - 20;
-    const rng = mulberry32(gameState.currentPhase * 104729 + 7);
-    const add = (e) => { if (bgLife.length < 16) bgLife.push(e); };
-    for (const kind of life) {
-        if (kind === 'birds') {
-            for (let i = 0; i < 3; i++) add({ kind, x: rng() * CANVAS_WIDTH, y: 50 + rng() * 110, vx: -(0.5 + rng() * 0.7), size: 8 + rng() * 6, seed: rng() * 6.28 });
-        } else if (kind === 'fog' || kind === 'mist') {
-            for (let i = 0; i < 4; i++) add({ kind: 'fog', x: rng() * CANVAS_WIDTH, y: groundLevel * (0.72 + rng() * 0.22), vx: -(0.12 + rng() * 0.22), size: 130 + rng() * 110, alpha: kind === 'mist' ? 0.11 : 0.13, seed: rng() * 6.28 });
-        } else if (kind === 'fireflies') {
-            for (let i = 0; i < 9; i++) add({ kind, x: rng() * CANVAS_WIDTH, y: groundLevel * (0.35 + rng() * 0.5), vx: (rng() - 0.5) * 0.3, vy: (rng() - 0.5) * 0.2, size: 2 + rng() * 1.5, seed: rng() * 6.28 });
-        } else if (kind === 'smoke') {
-            for (let i = 0; i < 3; i++) add({ kind, x: CANVAS_WIDTH * (0.2 + i * 0.3), y: groundLevel - rng() * 120, vy: -(0.25 + rng() * 0.2), vx: 0.1, size: 26 + rng() * 22, seed: rng() * 6.28 });
-        } else if (kind === 'flyby') {
-            for (let i = 0; i < 2; i++) add({ kind, x: rng() * CANVAS_WIDTH, y: 50 + rng() * 110, vx: (rng() < 0.5 ? -1 : 1) * (0.8 + rng() * 0.8), size: 26 + rng() * 14, seed: rng() * 6.28 });
-        } else if (kind === 'orbs') {
-            for (let i = 0; i < 4; i++) add({ kind, x: rng() * CANVAS_WIDTH, y: groundLevel * (0.3 + rng() * 0.6), vy: -(0.2 + rng() * 0.3), size: 4 + rng() * 4, seed: rng() * 6.28 });
-        } else if (kind === 'searchlight') {
-            add({ kind, x: CANVAS_WIDTH * 0.22, y: groundLevel * 0.45, seed: rng() * 6.28 });
-            add({ kind, x: CANVAS_WIDTH * 0.78, y: groundLevel * 0.45, seed: rng() * 6.28 + 2 });
-        }
-        // 'beacons' vivem nas silhuetas (janelas/faróis); 'shimmer', 'aurora',
-        // 'lightning' e 'arcs' são desenhos diretos em drawBackgroundFX.
-    }
-}
-
-function updateBackgroundLife() {
-    const time = frameNow || 0;
-    for (let i = bgLife.length - 1; i >= 0; i--) {
-        const e = bgLife[i];
-        e.x += e.vx || 0;
-        e.y += e.vy || 0;
-        if (e.kind === 'fireflies') {
-            e.x += Math.sin(time * 0.001 + e.seed) * 0.25;
-            e.y += Math.cos(time * 0.0013 + e.seed) * 0.2;
-            if (e.x < -20) e.x = CANVAS_WIDTH + 20;
-            if (e.x > CANVAS_WIDTH + 20) e.x = -20;
-            if (e.y < 30) e.y = 30;
-            const gl = CANVAS_HEIGHT - (frameHeight * scale) - 20;
-            if (e.y > gl) e.y = gl;
-        } else if (e.kind === 'birds' || e.kind === 'flyby') {
-            if (e.vx < 0 && e.x < -80) { e.x = CANVAS_WIDTH + 60; e.y = 50 + Math.random() * 110; }
-            if (e.vx > 0 && e.x > CANVAS_WIDTH + 80) { e.x = -60; e.y = 50 + Math.random() * 110; }
-        } else if (e.kind === 'fog') {
-            if (e.x < -e.size) e.x = CANVAS_WIDTH + e.size * 0.5;
-        } else if (e.kind === 'smoke') {
-            if (e.y < 40) { e.y = CANVAS_HEIGHT - (frameHeight * scale) - 20; e.x = CANVAS_WIDTH * (0.15 + Math.random() * 0.7); }
-        } else if (e.kind === 'orbs') {
-            if (e.y < 40) { e.y = CANVAS_HEIGHT - (frameHeight * scale) - 20; e.x = Math.random() * CANVAS_WIDTH; }
-        }
-    }
-    // Relâmpago da Cachoeira: clarão duplo a cada 6–12s.
-    const stage = getCurrentStage();
-    if (stage?.life?.includes('lightning')) {
-        if (bgLightning.flash > 0) bgLightning.flash--;
-        else if (time > bgLightning.next) {
-            bgLightning.flash = 9;
-            bgLightning.next = time + 6000 + Math.random() * 6000;
-        }
-    }
-    // Arco de energia da Zona de Energia: raio entre torres a cada 2–5s.
-    if (stage?.life?.includes('arcs')) {
-        if (bgArc.life > 0) bgArc.life--;
-        else if (time > bgArc.next) {
-            const x0 = CANVAS_WIDTH * 0.3, y0 = (CANVAS_HEIGHT - (frameHeight * scale) - 20) * 0.35;
-            const x1 = CANVAS_WIDTH * 0.58, y1 = (CANVAS_HEIGHT - (frameHeight * scale) - 20) * 0.55;
-            const pts = [{ x: x0, y: y0 }];
-            for (let s = 1; s < 6; s++) {
-                pts.push({ x: x0 + (x1 - x0) * s / 6 + (Math.random() - 0.5) * 26, y: y0 + (y1 - y0) * s / 6 + (Math.random() - 0.5) * 26 });
-            }
-            pts.push({ x: x1, y: y1 });
-            bgArc.points = pts;
-            bgArc.life = 7;
-            bgArc.next = time + 2000 + Math.random() * 3000;
-        }
-    }
-}
-
-// Desenha um segmento de silhueta na posição x, com a base em baseY.
-function drawSilhouetteSegment(s, x, baseY, alpha, time, stage) {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = '#0b0b18';
-    ctx.strokeStyle = '#0b0b18';
-    if (s.kind === 'rect') {
-        ctx.fillRect(x, baseY - s.h, s.w, s.h);
-        // Janelas acesas piscando (cidade/torres).
-        for (const win of (s.windows || [])) {
-            const on = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(time * 1.4 + win.seed));
-            ctx.globalAlpha = alpha * on;
-            ctx.fillStyle = '#ffd76a';
-            ctx.fillRect(x + win.dx, baseY - s.h + win.dy, 5, 7);
-            ctx.globalAlpha = alpha;
-            ctx.fillStyle = '#0b0b18';
-        }
-        // Farol vermelho no topo.
-        if (s.beacon) {
-            const blink = Math.sin(time * 3 + s.x) > 0.3 ? 1 : 0.15;
-            ctx.globalAlpha = alpha * blink;
-            ctx.fillStyle = '#ff3333';
-            ctx.beginPath(); ctx.arc(x + s.w / 2, baseY - s.h - 4, 3.5, 0, Math.PI * 2); ctx.fill();
-            ctx.globalAlpha = alpha;
-        }
-    } else if (s.kind === 'tri') {
-        ctx.beginPath();
-        ctx.moveTo(x, baseY); ctx.lineTo(x + s.w / 2, baseY - s.h); ctx.lineTo(x + s.w, baseY);
-        ctx.closePath(); ctx.fill();
-    } else if (s.kind === 'tree') {
-        ctx.fillRect(x + s.w / 2 - 4, baseY - s.h * 0.5, 8, s.h * 0.5);
-        ctx.beginPath(); ctx.arc(x + s.w / 2, baseY - s.h * 0.62, s.r, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(x + s.w / 2 - s.r * 0.7, baseY - s.h * 0.45, s.r * 0.7, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(x + s.w / 2 + s.r * 0.7, baseY - s.h * 0.45, s.r * 0.7, 0, Math.PI * 2); ctx.fill();
-    } else if (s.kind === 'spire') {
-        ctx.beginPath();
-        ctx.moveTo(x, baseY); ctx.lineTo(x + s.w / 2, baseY - s.h); ctx.lineTo(x + s.w, baseY);
-        ctx.closePath(); ctx.fill();
-        // Ponta brilhante da torre alienígena.
-        ctx.globalAlpha = alpha * (0.6 + 0.4 * Math.sin(time * 2 + s.x * 0.05));
-        ctx.fillStyle = stage?.accent || '#ff8ee8';
-        ctx.shadowColor = stage?.accent || '#ff8ee8';
-        ctx.shadowBlur = renderEffects ? 10 : 0;
-        ctx.beginPath(); ctx.arc(x + s.w / 2, baseY - s.h, 4, 0, Math.PI * 2); ctx.fill();
-    } else if (s.kind === 'reactor') {
-        ctx.beginPath();
-        ctx.moveTo(x, baseY);
-        ctx.lineTo(x + s.w * 0.08, baseY - s.h * 0.55);
-        ctx.lineTo(x + s.w * 0.18, baseY - s.h);
-        ctx.lineTo(x + s.w * 0.82, baseY - s.h);
-        ctx.lineTo(x + s.w * 0.92, baseY - s.h * 0.55);
-        ctx.lineTo(x + s.w, baseY);
-        ctx.closePath(); ctx.fill();
-    } else if (s.kind === 'crane') {
-        ctx.fillRect(x, baseY - s.h, 14, s.h); // torre
-        ctx.fillRect(x, baseY - s.h, s.w, 9); // lança
-        ctx.fillRect(x - 18, baseY - s.h, 18, 12); // contrapeso
-        // Cabo com gancho balançando devagar.
-        const hookX = x + s.w * s.hook + Math.sin(time * 0.7 + s.x) * 6;
-        ctx.strokeStyle = '#0b0b18';
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(hookX, baseY - s.h + 9); ctx.lineTo(hookX, baseY - s.h + 42); ctx.stroke();
-        ctx.fillRect(hookX - 5, baseY - s.h + 42, 10, 8);
-    } else if (s.kind === 'hill') {
-        ctx.beginPath(); ctx.ellipse(x + s.w / 2, baseY, s.w / 2, s.h, 0, Math.PI, 0); ctx.fill();
-    }
-    ctx.restore();
-}
-
-function drawSilhouetteStrip(segs, baseY, parallax, alpha, time, stage) {
-    if (!segs || !segs.length) return;
-    const offset = (((backgroundX * parallax) % BG_STRIP) + BG_STRIP) % BG_STRIP;
-    for (let rep = 0; rep < 2; rep++) {
-        const ox = -offset + rep * BG_STRIP;
-        for (const s of segs) {
-            const x = ox + s.x;
-            if (x + s.w < -20 || x > CANVAS_WIDTH + 20) continue;
-            drawSilhouetteSegment(s, x, baseY, alpha, time, stage);
-        }
-    }
-}
-
-// Céu com gradiente + astro (sol/lua pulsante) da área.
-function drawStageSky(stage, groundLevel, time) {
-    if (!stage?.sky) return;
-    ctx.save();
-    ctx.globalAlpha = 0.45;
-    const grad = ctx.createLinearGradient(0, 0, 0, groundLevel);
-    grad.addColorStop(0, stage.sky[0]);
-    grad.addColorStop(1, stage.sky[1]);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, groundLevel);
-    ctx.restore();
-    const astro = stage.astro;
-    if (!astro || astro.type === 'none') return;
-    const ax = CANVAS_WIDTH * 0.2, ay = CANVAS_HEIGHT * 0.17;
-    const pulse = 1 + 0.04 * Math.sin(time * 0.8);
-    ctx.save();
-    if (astro.type === 'sun') {
-        const glow = ctx.createRadialGradient(ax, ay, 4, ax, ay, 110 * pulse);
-        glow.addColorStop(0, astro.color);
-        glow.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = 0.5;
-        ctx.fillStyle = glow;
-        ctx.beginPath(); ctx.arc(ax, ay, 110 * pulse, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = 0.85;
-        ctx.fillStyle = astro.color;
-        ctx.beginPath(); ctx.arc(ax, ay, 34 * pulse, 0, Math.PI * 2); ctx.fill();
-    } else if (astro.type === 'moon') {
-        ctx.globalAlpha = 0.9;
-        ctx.fillStyle = astro.color;
-        ctx.beginPath(); ctx.arc(ax, ay, 30 * pulse, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = 0.25;
-        ctx.fillStyle = '#9aa7b8';
-        ctx.beginPath(); ctx.arc(ax - 9, ay - 6, 6, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(ax + 8, ay + 8, 4, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-}
-
-// Desenha as entidades de vida ambiente da área.
-function drawBackgroundLife(stage, groundLevel, time) {
-    const life = stage?.life || [];
-    for (const e of bgLife) {
-        if (e.kind === 'birds') {
-            const flap = Math.sin(time * 6 + e.seed) * 5;
-            ctx.save();
-            ctx.globalAlpha = 0.8;
-            ctx.strokeStyle = '#14141f';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(e.x - e.size, e.y);
-            ctx.quadraticCurveTo(e.x - e.size / 2, e.y - 4 - flap, e.x, e.y);
-            ctx.quadraticCurveTo(e.x + e.size / 2, e.y - 4 - flap, e.x + e.size, e.y);
-            ctx.stroke();
-            ctx.restore();
-        } else if (e.kind === 'fog') {
-            ctx.save();
-            ctx.globalAlpha = e.alpha || 0.06;
-            ctx.fillStyle = '#dfe8f0';
-            ctx.beginPath(); ctx.ellipse(e.x, e.y, e.size, e.size * 0.28, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.beginPath(); ctx.ellipse(e.x + e.size * 0.45, e.y + 5, e.size * 0.55, e.size * 0.22, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        } else if (e.kind === 'fireflies') {
-            const glow = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(time * 2.5 + e.seed));
-            ctx.save();
-            ctx.globalAlpha = glow;
-            ctx.fillStyle = '#d8ff7a';
-            ctx.shadowColor = '#d8ff7a';
-            ctx.shadowBlur = renderEffects ? 8 : 0;
-            ctx.beginPath(); ctx.arc(e.x, e.y, e.size, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        } else if (e.kind === 'smoke') {
-            ctx.save();
-            ctx.globalAlpha = 0.16;
-            ctx.fillStyle = '#c8ccd4';
-            ctx.beginPath(); ctx.ellipse(e.x, e.y, e.size, e.size * 1.6, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.beginPath(); ctx.ellipse(e.x + 8, e.y - e.size, e.size * 0.8, e.size * 1.2, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        } else if (e.kind === 'flyby') {
-            // Drone/aeronave distante: silhueta escura com luz vermelha piscando.
-            ctx.save();
-            ctx.globalAlpha = 0.85;
-            ctx.fillStyle = '#14141f';
-            ctx.beginPath(); ctx.ellipse(e.x, e.y, e.size, e.size * 0.28, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.fillRect(e.x - 3, e.y - e.size * 0.5, 6, e.size * 0.5);
-            const blink = Math.sin(time * 4 + e.seed) > 0 ? 1 : 0.15;
-            ctx.globalAlpha = blink;
-            ctx.fillStyle = '#ff3333';
-            ctx.beginPath(); ctx.arc(e.x + (e.vx > 0 ? e.size : -e.size), e.y, 2.5, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        } else if (e.kind === 'orbs') {
-            const pulse = 0.6 + 0.4 * Math.sin(time * 2 + e.seed);
-            ctx.save();
-            ctx.globalAlpha = 0.75 * pulse;
-            ctx.fillStyle = stage?.accent || '#ff8ee8';
-            ctx.shadowColor = stage?.accent || '#ff8ee8';
-            ctx.shadowBlur = renderEffects ? 14 : 0;
-            ctx.beginPath(); ctx.arc(e.x, e.y, e.size, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        } else if (e.kind === 'searchlight') {
-            const sweep = Math.sin(time * 0.45 + e.seed) * 0.75;
-            const beamLen = 340;
-            const bx = e.x + Math.sin(sweep) * beamLen, by = e.y + Math.cos(sweep) * beamLen * 0.55;
-            ctx.save();
-            ctx.globalAlpha = 0.16;
-            ctx.fillStyle = '#fff8c8';
-            ctx.beginPath();
-            ctx.moveTo(e.x - 6, e.y); ctx.lineTo(e.x + 6, e.y); ctx.lineTo(bx + 26, by); ctx.lineTo(bx - 26, by);
-            ctx.closePath(); ctx.fill();
-            ctx.globalAlpha = 0.9;
-            ctx.fillStyle = '#fff8c8';
-            ctx.beginPath(); ctx.arc(e.x, e.y, 4, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        }
-    }
-    // Brilho da água (Cachoeira): riscos de luz pulsando perto do chão.
-    if (life.includes('shimmer')) {
-        ctx.save();
-        ctx.strokeStyle = stage?.accent || '#65d8d0';
-        ctx.lineWidth = 2;
-        for (let x = 20; x < CANVAS_WIDTH; x += 46) {
-            const a = 0.08 + 0.14 * (0.5 + 0.5 * Math.sin(time * 2 + x * 0.05));
-            ctx.globalAlpha = a;
-            ctx.beginPath();
-            ctx.moveTo(x, groundLevel - 6 - (x % 3) * 2);
-            ctx.lineTo(x + 26, groundLevel - 6 - (x % 3) * 2);
-            ctx.stroke();
-        }
-        ctx.restore();
-    }
-    // Aurora (Campo de Neve / Fortaleza): faixas translúcidas ondulando no céu.
-    if (life.includes('aurora') && renderEffects) {
-        const auroraColors = ['#39ffb0', '#6a7cff', '#c96aff'];
-        ctx.save();
-        ctx.lineCap = 'round';
-        for (let b = 0; b < 3; b++) {
-            ctx.globalAlpha = 0.10;
-            ctx.strokeStyle = auroraColors[b % auroraColors.length];
-            ctx.lineWidth = 26 - b * 5;
-            ctx.beginPath();
-            for (let x = 0; x <= CANVAS_WIDTH; x += 24) {
-                const y = CANVAS_HEIGHT * 0.10 + b * 26 + Math.sin(x * 0.008 + time * 0.3 + b * 2.1) * 18;
-                if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-            }
-            ctx.stroke();
-        }
-        ctx.restore();
-    }
-    // Relâmpago da Cachoeira: clarão duplo rápido.
-    if (bgLightning.flash > 0) {
-        ctx.save();
-        ctx.globalAlpha = bgLightning.flash > 4 ? 0.10 : 0.05;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        ctx.restore();
-    }
-    // Arco de energia da Zona de Energia: raio tremido entre torres.
-    if (bgArc.life > 0 && bgArc.points.length > 1) {
-        ctx.save();
-        ctx.globalAlpha = bgArc.life / 7;
-        ctx.strokeStyle = stage?.accent || '#ed9cff';
-        ctx.shadowColor = stage?.accent || '#ed9cff';
-        ctx.shadowBlur = renderEffects ? 12 : 0;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(bgArc.points[0].x, bgArc.points[0].y);
-        for (let i = 1; i < bgArc.points.length; i++) ctx.lineTo(bgArc.points[i].x, bgArc.points[i].y);
-        ctx.stroke();
-        ctx.restore();
+        // Imagem ainda carregando: preenche com escuro para a tela nunca
+        // ficar preta por falta do fundo.
+        ctx.fillStyle = '#0a0a12';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, backgroundLayerHeight);
     }
 }
 
@@ -3520,6 +2877,12 @@ function drawFloatingTexts() {
 // Dano ao jogador vindo de qualquer fonte (bala, bomba ou contato).
 // Centraliza: contador de tiros, invencibilidade, som, animação e morte.
 function applyPlayerDamage(amount) {
+    // Guarda: sem dano durante a animação de morte nem após o Game Over.
+    // Sem ela, dano contínuo drenava as vidas até valores negativos e
+    // reiniciava a animação de morte sem fim, adiando o Game Over para
+    // sempre (jogadora sumida, sem respawn e sem tela de Game Over).
+    if (gameState.gameOver) return;
+    if (isInSpecialAnim && currentAnim === 'death') return;
     gameState.hitsReceived++;
     playerHealth -= amount;
     invulnerable = true;
@@ -3528,6 +2891,7 @@ function applyPlayerDamage(amount) {
     startSpecialAnimation('hit');
     if (playerHealth <= 0 || gameState.hitsReceived >= getPhaseMaxHits()) {
         gameState.lives--;
+        if (gameState.lives < 0) gameState.lives = 0;
         if (gameState.lives <= 0) {
             startSpecialAnimation('death', 'idle');
             gameState.gameOver = true;
@@ -3918,73 +3282,43 @@ function drawEnemyAimTelegraph(enemy) {
 
 // Drone de ataque: disco metálico com rotor girando, olho vermelho brilhante
 // e luzes de navegação — desenho próprio, sem o sprite da Juliette.
+// Drone de ataque: quadricóptero com 4 motores (imagem PNG com
+// transparência). O balanço de voo vem de enemy.y (senoidal, em
+// updateEnemies); aqui só desenhamos a imagem na proporção dela, mais o
+// flash do tiro. Mira telegrafada e barra de vida são desenhadas em
+// drawEnemies; os átomos orbitantes, em drawEnemyAtoms.
 function drawDrone(enemy, time) {
     const w = enemy.w || 52, h = enemy.h || 34;
     const cx = enemy.x + w / 2, cy = enemy.y + h / 2;
-    const facingRight = (posX + (frameWidth * scale) / 2) >= cx;
-    const rotor = enemy.rotorAngle || 0;
     ctx.save();
-    // Rotor girando (duas pás) + mastro.
-    ctx.strokeStyle = '#c8ccd4';
-    ctx.lineWidth = 3;
-    const rotorLen = w * 0.75;
-    const rx = Math.cos(rotor) * rotorLen, ry = Math.sin(rotor) * 4;
-    ctx.beginPath();
-    ctx.moveTo(cx - rx, cy - h / 2 - 4 + ry * 0.2);
-    ctx.lineTo(cx + rx, cy - h / 2 - 4 - ry * 0.2);
-    ctx.stroke();
-    ctx.strokeStyle = '#555b66';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(cx, cy - h / 2 + 2); ctx.lineTo(cx, cy - h / 2 - 6); ctx.stroke();
-    // Corpo: disco metálico com brilho âmbar.
-    const bodyGrad = ctx.createLinearGradient(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
-    bodyGrad.addColorStop(0, '#8a90a0');
-    bodyGrad.addColorStop(0.5, '#4a4f5c');
-    bodyGrad.addColorStop(1, '#2a2e38');
-    ctx.shadowColor = 'rgba(255, 170, 0, 0.8)';
-    ctx.shadowBlur = renderEffects ? 10 : 0;
-    ctx.fillStyle = bodyGrad;
-    ctx.beginPath(); ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#ffaa00';
-    ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.9;
-    ctx.beginPath(); ctx.ellipse(cx, cy, w / 2 - 2, h / 2 - 2, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = 1;
-    // Olho vermelho brilhante (lado da jogadora).
-    const eyeX = cx + (facingRight ? w * 0.22 : -w * 0.22);
-    ctx.save();
-    ctx.shadowColor = '#ff2222';
-    ctx.shadowBlur = renderEffects ? 12 : 0;
-    ctx.fillStyle = '#ff2222';
-    ctx.beginPath(); ctx.arc(eyeX, cy, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(eyeX, cy, 2, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    // Luzes de navegação piscando (verde / vermelha).
-    if (Math.sin(time * 6 + (enemy.hoverPhase || 0)) > 0) {
-        ctx.fillStyle = '#00ff66';
-        ctx.beginPath(); ctx.arc(cx - w / 2 + 4, cy, 2.5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ff2222';
-        ctx.beginPath(); ctx.arc(cx + w / 2 - 4, cy, 2.5, 0, Math.PI * 2); ctx.fill();
+    if (droneImg.complete && droneImg.naturalWidth > 0) {
+        // Largura visual maior que a caixa de colisão (o sprite é largo);
+        // a altura segue a proporção da imagem.
+        const dw = Math.max(w * 1.8, 92);
+        const dh = dw * droneImg.naturalHeight / droneImg.naturalWidth;
+        ctx.shadowColor = 'rgba(255, 170, 0, 0.8)';
+        ctx.shadowBlur = renderEffects ? 10 : 0;
+        ctx.drawImage(droneImg, cx - dw / 2, cy - dh / 2, dw, dh);
+        ctx.shadowBlur = 0;
+    } else {
+        // Fallback enquanto a imagem carrega: disco metálico simples.
+        ctx.fillStyle = '#4a4f5c';
+        ctx.beginPath(); ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffaa00';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(cx, cy, w / 2 - 2, h / 2 - 2, 0, 0, Math.PI * 2); ctx.stroke();
     }
-    // Canhão embaixo apontando para a jogadora (mirando ou com o flash do tiro).
+    // Flash do tiro na direção da mira (mirando ou no instante do disparo).
     if (enemy.aimTimer > 0 || enemy.weaponFlash > 0) {
         const aim = getEnemyAimDirection(enemy);
+        const fx = cx + Math.cos(aim.angle * Math.PI / 180) * (w / 2 + 8);
+        const fy = cy + Math.sin(aim.angle * Math.PI / 180) * (h / 2 + 4);
         ctx.save();
-        ctx.translate(cx, cy + h / 2 - 2);
-        ctx.rotate(aim.angle * Math.PI / 180);
-        ctx.fillStyle = '#17151d';
-        ctx.fillRect(0, -2.5, 18, 5);
-        ctx.fillStyle = '#ffaa00';
-        ctx.fillRect(14, -2, 5, 4);
-        if (enemy.weaponFlash > 0) {
-            ctx.globalAlpha = enemy.weaponFlash / 6;
-            ctx.fillStyle = '#fff7a8';
-            ctx.shadowColor = '#ffaa00';
-            ctx.shadowBlur = renderEffects ? 12 : 0;
-            ctx.beginPath(); ctx.arc(22, 0, 6 + enemy.weaponFlash, 0, Math.PI * 2); ctx.fill();
-        }
+        ctx.globalAlpha = enemy.weaponFlash > 0 ? enemy.weaponFlash / 6 : 0.6;
+        ctx.fillStyle = '#fff7a8';
+        ctx.shadowColor = '#ffaa00';
+        ctx.shadowBlur = renderEffects ? 12 : 0;
+        ctx.beginPath(); ctx.arc(fx, fy, 5 + (enemy.weaponFlash || 0), 0, Math.PI * 2); ctx.fill();
         ctx.restore();
     }
     ctx.restore();
@@ -5618,8 +4952,23 @@ function gameLoop(currentTime) {
         return;
     }
     lastFrameTime = currentTime;
+    try {
     enforceTransientLimits();
-    
+
+    // Rede de segurança: se o Game Over ficar preso atrás da animação de
+    // morte por mais de ~5s, força a exibição da tela (o jogo nunca trava
+    // sem tela de Game Over).
+    if (gameState.gameOver && isInSpecialAnim && currentAnim === 'death') {
+        gameOverStuckFrames++;
+        if (gameOverStuckFrames > 300) {
+            isInSpecialAnim = false;
+            currentAnim = 'idle';
+            gameOverStuckFrames = 0;
+        }
+    } else {
+        gameOverStuckFrames = 0;
+    }
+
     if (gameState.gameOver && !(isInSpecialAnim && currentAnim === 'death')) {
         // Desenha tela de game over somente depois de concluir a animação de morte
         ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
@@ -5634,10 +4983,9 @@ function gameLoop(currentTime) {
         ctx.fillText(`Tempo de jogo: ${Math.floor(gameState.timeInGame / 60)}m ${gameState.timeInGame % 60}s`, CANVAS_WIDTH/2, CANVAS_HEIGHT/2 + 110);
         ctx.fillText(`Inimigos derrotados: ${gameState.enemiesDefeated}`, CANVAS_WIDTH/2, CANVAS_HEIGHT/2 + 140);
         ctx.fillText('Pressione R para jogar novamente', CANVAS_WIDTH/2, CANVAS_HEIGHT/2 + 170);
-        requestAnimationFrame(gameLoop);
         return;
     }
-    if (gameState.paused) { drawPauseOverlay(); requestAnimationFrame(gameLoop); return; }
+    if (gameState.paused) { drawPauseOverlay(); return; }
 
     // Power-up inicial na primeira carga (o jogo começa sem passar por restartGame).
     spawnInitialPowerup();
@@ -5679,7 +5027,6 @@ function gameLoop(currentTime) {
     updateParticles();
     updateShield(); // NOVO: Atualizar sistema de escudo
     updateLavaDisc(); // NOVO: Atualizar disco de lava
-    updateBackgroundFX(); // NOVO: Partículas do fundo animado (anos 80)
     updateBanners();
     updateFloatingTexts();
     
@@ -5770,8 +5117,13 @@ function gameLoop(currentTime) {
     drawBanners();
     drawFloatingTexts();
     drawScanlines();
-
-    requestAnimationFrame(gameLoop);
+    } catch (e) {
+        // Um quadro com erro nunca mais pode matar o jogo (tela preta e
+        // loop parado): registra e segue para o próximo quadro.
+        console.error('Erro no frame do jogo (o loop continua):', e);
+    } finally {
+        requestAnimationFrame(gameLoop);
+    }
 }
 
 // Função para reiniciar o jogo
@@ -5798,6 +5150,7 @@ function restartGame() {
     sequenceFrameCounter = 0;
     specialAnimTimer = 0;
     isInSpecialAnim = false;
+    gameOverStuckFrames = 0;
     posX = 100;
 
     // Resetar mira 360°
@@ -5862,7 +5215,7 @@ function restartGame() {
 // Inicia o jogo quando todas as imagens necessárias carregarem (ou falharem).
 // O contador é calculado dinamicamente para incluir ataque e as seis animações novas.
 const requiredGameImages = [
-    sceneImg, backgroundImg, backgroundImgA, backgroundImgPhase2,
+    ...stageBackgroundImgs, droneImg,
     ...Object.values(playerImages).flatMap(value => Array.isArray(value) ? value : [value])
 ];
 let imagesLoaded = 0;
