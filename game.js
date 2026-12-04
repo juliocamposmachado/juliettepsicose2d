@@ -538,7 +538,7 @@ let initialShieldTimer = 3600; // Cronômetro regressivo
 
 // === SISTEMA DE BOMBA ===
 let bombCount = 3; // Quantidade inicial de bombas (igual ao restartGame)
-let maxBombs = 500; // Máximo de bombas que o jogador pode ter
+let maxBombs = 10; // Máximo de bombas que o jogador pode ter (trava o HUD: sem ela os drops inflavam o contador sem limite)
 let bombCooldown = 0; // Cooldown entre usar bombas
 let bombMaxCooldown = 300; // 5 segundos de cooldown
 
@@ -3769,7 +3769,7 @@ function checkCollisions() {
                     addFloatingText(powerup.x, powerup.y - 10, '+1 VIDA', '#FF6B6B');
                     break;
                 case 'bomb':
-                    // Coletar bomba (máximo 5)
+                    // Coletar bomba (máximo 10)
                     if (bombCount < maxBombs) {
                         bombCount++;
                     }
@@ -3851,7 +3851,7 @@ function drawPlayerBeam(bullet, time) {
     const px = -dy, py = dx; // perpendicular ao feixe
     const beam = WEAPON_BEAM[bullet.weaponKey] || WEAPON_BEAM.normal;
     const color = bullet.color || beam.color;
-    const len = Math.max(26, Math.min(110, bullet.size * 7));
+    const len = Math.max(40, Math.min(150, bullet.size * 9)); // feixe longo e inconfundível (rodada 12: antes era 26–110 e sumia na captura)
     const tx = bullet.x - dx * len, ty = bullet.y - dy * len;
     const flick = 0.85 + 0.15 * Math.sin(time * 22 + bullet.x * 0.13 + bullet.y * 0.07 + bullet.glowIntensity * 6);
     const phase = bullet.glowIntensity * 9;
@@ -3883,9 +3883,9 @@ function drawPlayerBeam(bullet, time) {
     ctx.lineJoin = 'round';
     if (renderEffects) { ctx.shadowColor = color; ctx.shadowBlur = 18; }
     const passes = [
-        { w: bullet.size * 2.4 * flick * wPulse, style: hexA(color, 0.22) },
-        { w: bullet.size * 1.3 * flick * wPulse, style: hexA(color, 0.85) },
-        { w: Math.max(2, bullet.size * 0.5), style: 'rgba(255, 255, 255, 0.9)' }
+        { w: bullet.size * 3.0 * flick * wPulse, style: hexA(color, 0.30) },
+        { w: bullet.size * 1.6 * flick * wPulse, style: hexA(color, 0.85) },
+        { w: Math.max(3, bullet.size * 0.7), style: 'rgba(255, 255, 255, 0.95)' }
     ];
     for (const pass of passes) {
         ctx.strokeStyle = pass.style;
@@ -3896,12 +3896,12 @@ function drawPlayerBeam(bullet, time) {
     }
     // Brilho na ponta (cabeça do raio).
     ctx.shadowBlur = 0;
-    const hg = ctx.createRadialGradient(bullet.x, bullet.y, 0, bullet.x, bullet.y, bullet.size * 2.4);
-    hg.addColorStop(0, hexA(color, 0.55 * flick));
+    const hg = ctx.createRadialGradient(bullet.x, bullet.y, 0, bullet.x, bullet.y, bullet.size * 3.0);
+    hg.addColorStop(0, hexA(color, 0.70 * flick));
     hg.addColorStop(1, hexA(color, 0));
     ctx.fillStyle = hg;
     ctx.beginPath();
-    ctx.arc(bullet.x, bullet.y, bullet.size * 2.4, 0, Math.PI * 2);
+    ctx.arc(bullet.x, bullet.y, bullet.size * 3.0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 }
@@ -5849,7 +5849,17 @@ const targetFrameTime = 1000 / targetFPS;
 console.log(`🎮 Dispositivo: ${isMobile ? 'Mobile' : 'Desktop'} | FPS Alvo: ${targetFPS}`);
 
 // Pausa funcional: interrompe atualização e física sem perder a cena atual.
-function togglePause() { if (!gameState.gameOver) { gameState.paused = !gameState.paused; resetInputState(); } }
+// Pausa robusta (rodada 12): a compensação do tempo pausado é feita de
+// forma SÍNCRONA em togglePause(), com performance.now() — e não mais por
+// re-ancoramento a cada quadro pausado (rodada 10). O re-ancoramento por
+// quadro só funciona se o rAF continuar rodando pausado; com a aba oculta
+// ou o navegador limitando o rAF, nenhum quadro pausado roda e o relógio
+// saltava na retomada (o teste ao vivo mediu o contador caindo ~6–7 s por
+// 5 s de pausa). Aqui o ajuste acontece no instante da tecla P, sem
+// depender de nenhum quadro: ao pausar, marca o instante; ao retomar,
+// empurra o início do jogo pelo tempo pausado, de uma só vez.
+let pauseStartedAt = 0; // instante (performance.now) em que o jogo pausou
+function togglePause() { if (!gameState.gameOver) { gameState.paused = !gameState.paused; if (gameState.paused) { pauseStartedAt = performance.now(); } else if (pauseStartedAt !== 0) { if (gameState.gameStartTime !== 0) { gameState.gameStartTime += performance.now() - pauseStartedAt; } pauseStartedAt = 0; } resetInputState(); } }
 function drawPauseOverlay() {
     ctx.save(); ctx.fillStyle = 'rgba(5, 5, 20, 0.72)'; ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     ctx.textAlign = 'center'; ctx.fillStyle = '#FFD700'; ctx.font = `bold ${Math.max(28, Math.min(52, CANVAS_WIDTH * 0.045))}px Arial`;
@@ -5901,19 +5911,12 @@ function gameLoop(currentTime) {
         return;
     }
     if (gameState.paused) {
-        // Pausa congela o temporizador da fase DE VERDADE (rodada 10):
-        // a cada quadro pausado, o início do jogo é reancorado no tempo
-        // atual, travando o relógio no segundo atual — a mesma técnica do
-        // congelamento do chefão em updateGamePhase(). O ajuste antigo
-        // (descontar o tempo pausado só na retomada, com pauseStartFrameNow)
-        // falhava no navegador real e o contador caía durante a pausa; o
-        // travamento por quadro não depende de nenhum marcador sobreviver
-        // até a retomada. Os demais sistemas já congelam sozinhos, pois o
-        // loop retorna antes de atualizá-los — inclusive o escudo inicial,
-        // cujo timer só desce em updateShield(), que não roda pausado.
-        if (gameState.gameStartTime !== 0) {
-            gameState.gameStartTime = (frameNow || Date.now()) - gameState.timeInGame * 1000;
-        }
+        // Pausado: o relógio já foi compensado de forma síncrona em
+        // togglePause() (ver acima) — não re-ancorar aqui: fazer os dois
+        // dobraria a compensação e o tempo andaria para trás. Os demais
+        // sistemas já congelam sozinhos, pois o loop retorna antes de
+        // atualizá-los — inclusive o escudo inicial, cujo timer só desce em
+        // updateShield(), que não roda pausado.
         drawPauseOverlay(); return;
     }
 
@@ -6085,6 +6088,7 @@ function restartGame() {
     gameState.lives = 3;
     gameState.level = 1;
     gameState.paused = false;
+    pauseStartedAt = 0; // sem pausa pendente após reiniciar
     gameState.gameOver = false;
     // === RESETAR SISTEMA DE FASES ===
     gameState.currentPhase = 1;
@@ -6186,6 +6190,11 @@ function checkImagesLoaded(image) {
     if (imagesLoaded >= totalImages && !gameStarted) {
         gameStarted = true;
         actionFrameIndex = 0;
+        // Partida nova no primeiro carregamento: 3 bombas, sempre (o jogo
+        // começa sem passar por restartGame — a declaração já vale 3, mas
+        // este reset explícito garante o valor no início real do jogo).
+        bombCount = 3;
+        bombCooldown = 0;
         console.log('Carregamento concluído. Iniciando Juliette Psicose 2D...');
         gameLoop();
     }
