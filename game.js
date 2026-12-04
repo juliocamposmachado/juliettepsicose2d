@@ -193,9 +193,6 @@ const PERF_LIMITS = {
 };
 let renderEffects = true;
 let frameNow = 0;
-// Quando a pausa começou (frameNow), para descontar o tempo pausado do
-// relógio da fase ao retomar (item 1 da rodada 5). 0 = jogo rodando.
-let pauseStartFrameNow = 0;
 // Tremor de tela do ataque pesado do Muse (rodada 8): quantos quadros
 // faltam e com que força. O mundo treme; o HUD não (o restore fica antes
 // de drawHUD, no gameLoop).
@@ -540,7 +537,7 @@ let initialShieldDuration = 3600; // 60 segundos * 60 frames = 3600 frames
 let initialShieldTimer = 3600; // Cronômetro regressivo
 
 // === SISTEMA DE BOMBA ===
-let bombCount = 30; // Quantidade inicial de bombas
+let bombCount = 3; // Quantidade inicial de bombas (igual ao restartGame)
 let maxBombs = 500; // Máximo de bombas que o jogador pode ter
 let bombCooldown = 0; // Cooldown entre usar bombas
 let bombMaxCooldown = 300; // 5 segundos de cooldown
@@ -635,43 +632,58 @@ const cannons = [
 
 // Configurações de armas (inspirado no Contra) - SISTEMA PROGRESSIVO
 const weapons = {
-    normal: { 
-        damage: 20, speed: 8, cooldown: 10, color: '#ffff00',
+    normal: {
+        damage: 20, speed: 8, cooldown: 10, color: '#00e5ff', beamStyle: 'zigzag',
         description: 'Tiro Normal',
         bulletSize: 4, bulletCount: 1, ammo: 1000
     },
-    spread: { 
-        damage: 18, speed: 9, cooldown: 8, color: '#ffff00',
-        description: 'Tiro Triplo Expandido', 
+    spread: {
+        damage: 18, speed: 9, cooldown: 8, color: '#b678ff', beamStyle: 'plasma',
+        description: 'Tiro Triplo Expandido',
         bulletSize: 5, bulletCount: 3, spreadAngle: 25, ammo: 1000
     },
-    laser: { 
-        damage: 35, speed: 14, cooldown: 12, color: '#ffff00',
+    laser: {
+        damage: 35, speed: 14, cooldown: 12, color: '#7fd4ff', beamStyle: 'beam',
         description: 'Laser Penetrante',
         bulletSize: 8, bulletCount: 1, piercing: true, ammo: 1000
     },
-    machine: { 
-        damage: 15, speed: 12, cooldown: 3, color: '#ffff00',
+    machine: {
+        damage: 15, speed: 12, cooldown: 3, color: '#ffd23e', beamStyle: 'zigzag',
         description: 'Metralhadora Rápida',
         bulletSize: 3, bulletCount: 2, ammo: 1000
     },
     // === NOVAS ARMAS PROGRESSIVAS ===
     plasma: {
-        damage: 45, speed: 16, cooldown: 15, color: '#ffff00',
+        damage: 45, speed: 16, cooldown: 15, color: '#ff4dff', beamStyle: 'plasma',
         description: 'Plasma Devastador',
         bulletSize: 10, bulletCount: 1, explosive: true, ammo: 1000
     },
     storm: {
-        damage: 25, speed: 11, cooldown: 6, color: '#ffff00', 
+        damage: 25, speed: 11, cooldown: 6, color: '#7dff5e', beamStyle: 'plasma',
         description: 'Tempestade de Projéteis',
         bulletSize: 4, bulletCount: 5, spreadAngle: 40, ammo: 1000
     },
     nuclear: {
-        damage: 80, speed: 10, cooldown: 25, color: '#ffff00',
+        damage: 80, speed: 10, cooldown: 25, color: '#ff7a1a', beamStyle: 'flame',
         description: 'Núcleo Atômico',
         bulletSize: 15, bulletCount: 1, explosive: true, piercing: true, ammo: 1000
     }
 };
+
+// Mapa arma → cor do raio de energia (estilo da imagem de referência:
+// ciano relâmpago, plasma roxo, azul-branco, amarelo elétrico, magenta,
+// verde e chama laranja). Só o visual muda — dano, velocidade, colisão
+// e comportamento continuam iguais.
+const WEAPON_BEAM = {
+    normal: { color: '#00e5ff', style: 'zigzag' },   // ciano relâmpago
+    spread: { color: '#b678ff', style: 'plasma' },   // plasma roxo
+    laser: { color: '#7fd4ff', style: 'beam' },      // azul-branco
+    machine: { color: '#ffd23e', style: 'zigzag' },  // amarelo elétrico
+    plasma: { color: '#ff4dff', style: 'plasma' },   // magenta
+    storm: { color: '#7dff5e', style: 'plasma' },    // verde
+    nuclear: { color: '#ff7a1a', style: 'flame' }    // chama laranja
+};
+const weaponKeyByObj = new Map(Object.entries(weapons).map(([k, v]) => [v, k]));
 
 // Equipar arma com aviso na tela (teclas 1–8, botões mobile e power-ups).
 function equipWeapon(type) {
@@ -1195,8 +1207,14 @@ function createDirectionalBullet(x, y, direction, weapon, type = 'normal') {
     const angleRad = (direction.angle * Math.PI) / 180;
     const vx = Math.cos(angleRad) * direction.speed;
     const vy = Math.sin(angleRad) * direction.speed;
-    
-    createBullet(x, y, vx, vy, weapon, type);
+
+    // Boca da arma (rodada 10): o tiro nasce NA FRENTE da jogadora, na
+    // direção do tiro e na altura da mão (~42% da altura do sprite), e não
+    // no centro dela — antes ele aparecia atrás dela. Usa o mesmo vetor
+    // direção da bala, então vale para os 8 ângulos e para o modo multi.
+    const muzzleDist = (frameWidth * scale) / 2 + 14;
+    const gunY = y - (frameHeight * scale) * 0.08;
+    createBullet(x + Math.cos(angleRad) * muzzleDist, gunY + Math.sin(angleRad) * muzzleDist, vx, vy, weapon, type);
 }
 
 // Criar bala
@@ -1209,6 +1227,7 @@ function createBullet(x, y, vx, vy, weapon, type = 'normal') {
         damage: weapon.damage,
         color: weapon.color,
         type: type,
+        weaponKey: weaponKeyByObj.get(weapon) || 'normal', // p/ cor/estilo do raio
         size: weapon.bulletSize || 4,
         life: 120,
         // === PROPRIEDADES AVANÇADAS DAS BALAS ===
@@ -2539,7 +2558,10 @@ function hexA(hex, a) {
 // swayFan (leque de 3 riscos), swayCurve (cipó curvo), swayDown (cabo
 // pendurado), beam (holofote), glow (brilho pulsante), orb (orbe com
 // núcleo), window (janela piscando), flash (relâmpago), lamp (lâmpada
-// balançando), dust (poeira), spark (faísca subindo).
+// balançando), dust (poeira), spark (faísca subindo), beacon (luz piscando),
+// butterfly (borboleta), rainbow (arco-íris), droplet (gotinha subindo),
+// bird (pássaro, screen), arc (arco elétrico), flame (chama de tocha),
+// reflection (reflexo no chão).
 const ambientParticles = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [], 8: [] };
 let ambientLifeReady = false;
 function initAmbientLife() {
@@ -2577,6 +2599,42 @@ function initAmbientLife() {
     for (const [cx, cy, cr] of [[0.13, 0.15, 55], [0.86, 0.15, 55], [0.16, 0.58, 60], [0.50, 0.45, 70], [0.80, 0.58, 60], [0.36, 0.62, 35], [0.70, 0.62, 35]]) ambientParticles[8].push({ kind: 'glow', x: cx, y: cy, r: cr, color: '#c07dff', speed: 0.6 + R() * 0.4, phase: R() * Math.PI * 2, alpha: 0.08 + R() * 0.08 });
     for (let i = 0; i < 6; i++) ambientParticles[8].push({ kind: 'mist', x: 0.05 + R() * 0.9, y: 0.78 + R() * 0.14, r: 30 + R() * 20, speed: 0.0002, phase: R() * Math.PI * 2, alpha: 0.05 + R() * 0.04, color: '#b9a8c8', x0: 0.03, x1: 0.97 });
     for (let i = 0; i < 10; i++) ambientParticles[8].push({ kind: 'spark', x: 0.10 + R() * 0.8, y: 0.35 + R() * 0.35, y0: 0.70, yTop: 0.20, speed: 0.0004 + R() * 0.0004, phase: R() * Math.PI * 2, alpha: 0.15 + R() * 0.3 });
+
+    // --- DETALHES LOCALIZADOS (rodada 10): 2–4 pequenos detalhes animados
+    // por fase, em pontos específicos da imagem (não o cenário todo). Somam
+    // aos efeitos das rodadas 5/6 — nada deles foi tocado. Coordenadas em
+    // frações da imagem, medidas nas imagens em assets/fundo-*.jpg.
+    // Fase 1 Selva: borboletas voando + brilho do sol listrado.
+    for (const [bx, by, bc] of [[0.30, 0.62, '#ffe066'], [0.55, 0.70, '#ffb3d9'], [0.75, 0.58, '#b3e6ff']]) ambientParticles[1].push({ kind: 'butterfly', x: bx, y: by, amp: 0.03, speed: 0.5 + R() * 0.3, phase: R() * Math.PI * 2, color: bc });
+    ambientParticles[1].push({ kind: 'glow', x: 0.66, y: 0.17, r: 90, color: '#ff9a3d', speed: 0.4, phase: 0, alpha: 0.05 });
+    // Fase 2 Base 1: farol vermelho da antena + luz da torre + lampião da barraca.
+    ambientParticles[2].push({ kind: 'beacon', x: 0.905, y: 0.265, r: 26, color: '#ff3b30', period: 1.6, phase: 0 });
+    ambientParticles[2].push({ kind: 'beacon', x: 0.665, y: 0.345, r: 22, color: '#ffd23e', period: 2.2, phase: 1.1 });
+    ambientParticles[2].push({ kind: 'glow', x: 0.365, y: 0.63, r: 26, color: '#ffb347', speed: 0.9, phase: 0.5, alpha: 0.08 });
+    // Fase 3 Cachoeira: arco-íris com brilho variando + gotinhas na névoa + pássaro.
+    ambientParticles[3].push({ kind: 'rainbow', x: 0.70, y: 0.82, r: 0.30, phase: 0 });
+    for (let i = 0; i < 6; i++) ambientParticles[3].push({ kind: 'droplet', x: 0.42 + i * 0.036, y: 0.82, y0: 0.82, yTop: 0.60, speed: 0.0004 + R() * 0.0003, phase: R() * Math.PI * 2, size: 2 + R() * 1.5 });
+    ambientParticles[3].push({ kind: 'bird', screen: true, y: 0.12, speed: 0.03, phase: 0.2, size: 6 });
+    // Fase 4 Base 2: luzes laranja nos topos das chaminés + vapor de válvula.
+    for (const [cx, cy, cp] of [[0.245, 0.150, 1.4], [0.745, 0.305, 1.9], [0.615, 0.295, 2.3]]) ambientParticles[4].push({ kind: 'beacon', x: cx, y: cy, r: 18, color: '#ff8c1a', period: cp, phase: R() * Math.PI * 2 });
+    ambientParticles[4].push({ kind: 'steam', x: 0.70, y: 0.585, y0: 0.585, yTop: 0.42, x0: 0.70, r: 12, speed: 0.0005, phase: 0, alpha: 0.06, color: '#c8c4d8' });
+    // Fase 5 Campo de Neve: lampião aceso na cabana + flocos grandes e lentos.
+    ambientParticles[5].push({ kind: 'glow', x: 0.36, y: 0.68, r: 18, color: '#ffcf6e', speed: 0.7, phase: 0, alpha: 0.12 });
+    for (let i = 0; i < 6; i++) ambientParticles[5].push({ kind: 'snow', screen: true, x: R() * CANVAS_WIDTH, y: R(), size: 5 + R() * 2, speed: 0.0004 + R() * 0.0003, phase: R() * Math.PI * 2, alpha: 0.5 + R() * 0.3 });
+    // Fase 6 Zona de Energia: arco elétrico entre as torres + luzes dos painéis.
+    ambientParticles[6].push({ kind: 'arc', x1: 0.28, y1: 0.12, x2: 0.72, y2: 0.12, period: 7.0, phase: 0 });
+    ambientParticles[6].push({ kind: 'beacon', x: 0.015, y: 0.63, r: 10, color: '#b678ff', period: 1.8, phase: 0 });
+    ambientParticles[6].push({ kind: 'beacon', x: 0.965, y: 0.47, r: 10, color: '#b678ff', period: 2.4, phase: 1.3 });
+    // Fase 7 Hangar: luz vermelha no portão + reflexo se movendo no chão.
+    ambientParticles[7].push({ kind: 'beacon', x: 0.49, y: 0.28, r: 16, color: '#ff3b30', period: 1.8, phase: 0 });
+    ambientParticles[7].push({ kind: 'beacon', x: 0.86, y: 0.28, r: 16, color: '#ff3b30', period: 2.6, phase: 1.0 });
+    ambientParticles[7].push({ kind: 'reflection', x: 0.55, y: 0.63, len: 0.22, speed: 0.25, phase: 0, color: '#9fc4e8' });
+    // Fase 8 Fortaleza: luzes das garitas (amarelo/vermelho, alternadas) +
+    // tocha na muralha + brilho na ponta do cristal central.
+    ambientParticles[8].push({ kind: 'beacon', x: 0.13, y: 0.20, r: 20, color: '#ffd23e', period: 1.5, phase: 0 });
+    ambientParticles[8].push({ kind: 'beacon', x: 0.86, y: 0.20, r: 20, color: '#ff3b30', period: 2.1, phase: 1.6 });
+    ambientParticles[8].push({ kind: 'flame', x: 0.36, y: 0.58, r: 14, color: '#ff8c1a', speed: 7, phase: 0 });
+    ambientParticles[8].push({ kind: 'glow', x: 0.50, y: 0.235, r: 22, color: '#d9a0ff', speed: 0.8, phase: 0, alpha: 0.10 });
 }
 
 function updateAmbientParticle(p, time) {
@@ -2611,6 +2669,11 @@ function updateAmbientParticle(p, time) {
         case 'spark':
             p.y -= p.speed;
             if (p.y < p.yTop) { p.y = p.y0; p.x = 0.10 + Math.random() * 0.8; }
+            break;
+        case 'droplet':
+            // Gotinha subindo na névoa da cachoeira: sobe reto e volta à base.
+            p.y -= p.speed;
+            if (p.y < p.yTop) p.y = p.y0;
             break;
         default:
             break; // sway, swayFan, swayCurve, swayDown, beam, glow, orb, window, flash, lamp, aurora: só o tempo move
@@ -2813,6 +2876,116 @@ function drawAmbientParticle(p, x0, time, bgW, bgH) {
             ctx.fill();
             break;
         }
+        case 'beacon': {
+            // Luz de garita/farol/antena piscando: brilha forte, apaga, brilha.
+            const b = 0.5 + 0.5 * Math.sin((time / p.period) * Math.PI * 2 + p.phase);
+            const br = p.r * (0.6 + 0.6 * b);
+            const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, br);
+            g.addColorStop(0, p.color);
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.globalAlpha = 0.15 + 0.55 * b;
+            ctx.fillStyle = g;
+            ctx.beginPath(); ctx.arc(sx, sy, br, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 0.35 + 0.65 * b;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.arc(sx, sy, Math.max(2, p.r * 0.18), 0, Math.PI * 2); ctx.fill();
+            break;
+        }
+        case 'butterfly': {
+            // Borboleta: voa em laço (seno duplo) e bate as asas.
+            const bx = sx + Math.sin(time * p.speed + p.phase) * 0.05 * bgW;
+            const by = sy + Math.cos(time * p.speed * 1.3 + p.phase) * p.amp * bgH;
+            const flap = Math.sin(time * 14 + p.phase) * 0.7;
+            ctx.globalAlpha = 0.85;
+            ctx.fillStyle = p.color;
+            for (const s of [-1, 1]) {
+                ctx.beginPath();
+                ctx.ellipse(bx + s * 3, by - flap * 3, 4, 6 * (0.5 + 0.5 * Math.abs(flap) + 0.2), s * 0.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = '#20202a';
+            ctx.beginPath(); ctx.arc(bx, by, 1.5, 0, Math.PI * 2); ctx.fill();
+            break;
+        }
+        case 'rainbow': {
+            // Arco-íris: 4 arcos finos, brilho variando com o tempo.
+            ctx.globalAlpha = 0.10 + 0.08 * Math.sin(time * 0.8 + p.phase);
+            const colors = ['#ff5b5b', '#ffd23e', '#7dff6e', '#5bc8ff'];
+            for (let i = 0; i < 4; i++) {
+                ctx.strokeStyle = colors[i];
+                ctx.lineWidth = 5;
+                ctx.beginPath(); ctx.arc(sx, sy, p.r * bgH - i * 7, Math.PI, 2 * Math.PI); ctx.stroke();
+            }
+            break;
+        }
+        case 'droplet': {
+            // Gotinha subindo na névoa: ponto claro que pulsa ao subir.
+            ctx.globalAlpha = 0.25 + 0.45 * Math.sin(time * 3 + p.phase + p.y * 20);
+            ctx.fillStyle = '#d8ecff';
+            ctx.beginPath(); ctx.arc(sx, sy, p.size, 0, Math.PI * 2); ctx.fill();
+            break;
+        }
+        case 'bird': {
+            // Pássaro cruzando o céu (screen): voa da esquerda para a direita.
+            const bx = (((time * p.speed + p.phase) % 1.2) - 0.1) * bgW;
+            const by = p.y * bgH + Math.sin(time * 1.5 + p.phase) * 6;
+            const flap = Math.sin(time * 10 + p.phase) * 4;
+            ctx.globalAlpha = 0.7;
+            ctx.strokeStyle = '#20202a';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(bx - 8, by - flap); ctx.lineTo(bx, by); ctx.lineTo(bx + 8, by - flap);
+            ctx.stroke();
+            break;
+        }
+        case 'arc': {
+            // Arco elétrico entre duas torres: dispara de vez em quando.
+            if (((time + p.phase) % p.period) < 0.25) {
+                const ax = x0 + p.x1 * bgW, ay = p.y1 * bgH;
+                const bx = x0 + p.x2 * bgW, by = p.y2 * bgH;
+                ctx.globalAlpha = 0.7;
+                ctx.strokeStyle = '#c07dff';
+                ctx.lineWidth = 3;
+                ctx.beginPath(); ctx.moveTo(ax, ay);
+                for (let i = 1; i < 5; i++) {
+                    const t = i / 5;
+                    const mx = ax + (bx - ax) * t;
+                    const my = ay + (by - ay) * t + Math.sin(time * 31 + i * 3.7) * 6;
+                    ctx.lineTo(mx, my);
+                }
+                ctx.lineTo(bx, by); ctx.stroke();
+                ctx.globalAlpha = 0.35;
+                ctx.strokeStyle = '#e8d0ff';
+                ctx.lineWidth = 8;
+                ctx.stroke();
+            }
+            break;
+        }
+        case 'flame': {
+            // Chama de tocha na muralha: brilho laranja tremeluzindo.
+            const fl = 1 + 0.25 * Math.sin(time * p.speed + p.phase) + 0.12 * Math.sin(time * p.speed * 2.7 + p.phase * 2);
+            const fg = ctx.createRadialGradient(sx, sy, 0, sx, sy, p.r * fl);
+            fg.addColorStop(0, 'rgba(255, 220, 120, 0.9)');
+            fg.addColorStop(0.45, p.color);
+            fg.addColorStop(1, 'rgba(255, 100, 20, 0)');
+            ctx.globalAlpha = 0.75;
+            ctx.fillStyle = fg;
+            ctx.beginPath(); ctx.ellipse(sx, sy, p.r * 0.55 * fl, p.r * fl, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 0.9;
+            ctx.fillStyle = '#fff3c4';
+            ctx.beginPath(); ctx.ellipse(sx, sy - p.r * 0.2, p.r * 0.2, p.r * 0.4 * fl, 0, 0, Math.PI * 2); ctx.fill();
+            break;
+        }
+        case 'reflection': {
+            // Reflexo se movendo no chão do hangar: faixa clara que desliza.
+            const rx = sx + Math.sin(time * p.speed + p.phase) * 0.04 * bgW;
+            ctx.globalAlpha = 0.08 + 0.05 * Math.sin(time * 1.2 + p.phase);
+            ctx.strokeStyle = p.color || '#9fc4e8';
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(rx - p.len * bgW / 2, sy); ctx.lineTo(rx + p.len * bgW / 2, sy); ctx.stroke();
+            break;
+        }
     }
     ctx.globalAlpha = 1;
 }
@@ -2924,9 +3097,10 @@ function shootUp() {
     }
     const playerCenterX = posX + (frameWidth * scale) / 2;
     const playerCenterY = posY + (frameHeight * scale) / 4; // Mais alto para tiro vertical
-    
-    // Tiro direto para cima
-    createBullet(playerCenterX, playerCenterY, 0, -weapon.speed, weapon, 'vertical');
+
+    // Tiro direto para cima, nascendo na boca da arma acima dela (rodada 10):
+    // antes nascia no centro do sprite e aparecia atrás dela.
+    createBullet(playerCenterX, posY - 6, 0, -weapon.speed, weapon, 'vertical');
     
     // Consumo de munição (1 tiro vertical)
     if (typeof weapon.ammo === 'number') {
@@ -3613,8 +3787,16 @@ function checkCollisions() {
 }
 
 // Desenhar balas
-function drawBullets() {
+// Balas da jogadora são desenhadas DEPOIS dela (drawBullets(true) no
+// gameLoop, por cima dela e dos inimigos): antes eram desenhadas antes e
+// ficavam por baixo do sprite — o tiro aparecia atrás dela. As balas
+// inimigas continuam desenhadas antes (drawBullets() sem argumento).
+function drawBullets(playerOnly = false) {
+    const time = (frameNow || 0) * 0.001;
     for (const bullet of bullets) {
+        // Passe das balas inimigas (antes da jogadora) ou passe dos raios
+        // da jogadora (depois dela, por cima): nunca os dois juntos.
+        if ((bullet.type !== 'enemy') !== playerOnly) continue;
         // Pular balas inimigas (mantêm cor original)
         if (bullet.type === 'enemy') {
             // Tiro do Muse: rastro luminoso roxo atrás do projétil.
@@ -3652,44 +3834,76 @@ function drawBullets() {
             continue;
         }
         
-        // === BALAS DO JOGADOR: AMARELO COM BORDA VERMELHA ===
-        ctx.save();
-        
-        if (bullet.type === 'laser') {
-            // Laser mais largo com efeito especial
-            // Borda vermelha (mais larga)
-            ctx.fillStyle = '#FF0000'; // Vermelho para borda
-            ctx.fillRect(bullet.x - bullet.size/2 - 1, bullet.y - bullet.size/2 - 1, 
-                        bullet.size * 2 + 2, bullet.size + 2);
-            
-            // Centro amarelo
-            ctx.fillStyle = '#FFFF00'; // Amarelo para centro
-            ctx.fillRect(bullet.x - bullet.size/2, bullet.y - bullet.size/2, 
-                        bullet.size * 2, bullet.size);
-        } else {
-            // Bala normal circular com efeito amarelo/vermelho
-            
-            // Borda vermelha (círculo maior)
-            ctx.fillStyle = '#FF0000'; // Vermelho para borda
-            ctx.beginPath();
-            ctx.arc(bullet.x, bullet.y, bullet.size + 1, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Centro amarelo (círculo menor)
-            ctx.fillStyle = '#FFFF00'; // Amarelo para centro
-            ctx.beginPath();
-            ctx.arc(bullet.x, bullet.y, bullet.size, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Efeito de brilho no centro (ainda menor)
-            ctx.fillStyle = '#FFFF99'; // Amarelo mais claro para brilho
-            ctx.beginPath();
-            ctx.arc(bullet.x, bullet.y, bullet.size * 0.6, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        
-        ctx.restore();
+        // === RAIO DE ENERGIA DA JOGADORA (rodada 10) ===
+        if (playerOnly) drawPlayerBeam(bullet, time);
     }
+}
+
+// === RAIO DE ENERGIA DA JOGADORA (rodada 10) ===
+// Em vez de bolinha amarela com borda vermelha, cada tiro da jogadora é
+// um feixe alongado de energia, no estilo da imagem de referência (raios
+// coloridos e brilhantes). A cor e o estilo vêm da arma (WEAPON_BEAM);
+// só o visual muda — dano, velocidade, tamanho da colisão e comportamento
+// continuam iguais, e os tiros dos inimigos continuam sendo balas com brilho.
+function drawPlayerBeam(bullet, time) {
+    const speed = Math.hypot(bullet.vx, bullet.vy) || 1;
+    const dx = bullet.vx / speed, dy = bullet.vy / speed;
+    const px = -dy, py = dx; // perpendicular ao feixe
+    const beam = WEAPON_BEAM[bullet.weaponKey] || WEAPON_BEAM.normal;
+    const color = bullet.color || beam.color;
+    const len = Math.max(26, Math.min(110, bullet.size * 7));
+    const tx = bullet.x - dx * len, ty = bullet.y - dy * len;
+    const flick = 0.85 + 0.15 * Math.sin(time * 22 + bullet.x * 0.13 + bullet.y * 0.07 + bullet.glowIntensity * 6);
+    const phase = bullet.glowIntensity * 9;
+
+    // Pontos do feixe: reto, ou zigue-zague (relâmpago) para normal/machine,
+    // ou ondulado leve (plasma) para spread/plasma/storm.
+    const pts = [[tx, ty]];
+    const segs = beam.style === 'zigzag' ? 4 : 1;
+    for (let i = 1; i <= segs; i++) {
+        const t = i / segs;
+        let ox = 0, oy = 0;
+        if (beam.style === 'zigzag' && i < segs) {
+            const off = Math.sin(time * 30 + i * 2.4 + phase) * (2.5 + bullet.size * 0.35);
+            ox = px * off; oy = py * off;
+        } else if (beam.style === 'plasma') {
+            const off = Math.sin(time * 12 + i * 1.7 + phase) * 1.5;
+            ox = px * off; oy = py * off;
+        }
+        pts.push([tx + dx * len * t + ox, ty + dy * len * t + oy]);
+    }
+
+    // Largura: plasma pulsa, chama tremula mais forte.
+    let wPulse = 1;
+    if (beam.style === 'plasma') wPulse = 1 + 0.25 * Math.sin(time * 9 + phase);
+    if (beam.style === 'flame') wPulse = 1 + 0.35 * Math.sin(time * 17 + phase) + 0.12 * Math.sin(time * 29 + phase * 2);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (renderEffects) { ctx.shadowColor = color; ctx.shadowBlur = 18; }
+    const passes = [
+        { w: bullet.size * 2.4 * flick * wPulse, style: hexA(color, 0.22) },
+        { w: bullet.size * 1.3 * flick * wPulse, style: hexA(color, 0.85) },
+        { w: Math.max(2, bullet.size * 0.5), style: 'rgba(255, 255, 255, 0.9)' }
+    ];
+    for (const pass of passes) {
+        ctx.strokeStyle = pass.style;
+        ctx.lineWidth = pass.w;
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+        ctx.stroke();
+    }
+    // Brilho na ponta (cabeça do raio).
+    ctx.shadowBlur = 0;
+    const hg = ctx.createRadialGradient(bullet.x, bullet.y, 0, bullet.x, bullet.y, bullet.size * 2.4);
+    hg.addColorStop(0, hexA(color, 0.55 * flick));
+    hg.addColorStop(1, hexA(color, 0));
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(bullet.x, bullet.y, bullet.size * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 }
 
 // Chefão final Muse: medalhão animado do Jolly, com brilho roxo/magenta
@@ -5687,20 +5901,20 @@ function gameLoop(currentTime) {
         return;
     }
     if (gameState.paused) {
-        // Pausa congela o temporizador da fase: anota quando a pausa começou.
-        // Ao retomar, o início do jogo é empurrado para frente pelo tempo
-        // pausado, então updateGamePhase() não vê o tempo da pausa passar.
-        // (Os demais sistemas já congelam sozinhos, pois o loop retorna
-        // antes de atualizá-los; só o relógio da fase usava relógio de parede.)
-        if (pauseStartFrameNow === 0) pauseStartFrameNow = frameNow;
-        drawPauseOverlay(); return;
-    }
-    // Retomada da pausa: descontar o tempo pausado do relógio da fase.
-    if (pauseStartFrameNow !== 0) {
+        // Pausa congela o temporizador da fase DE VERDADE (rodada 10):
+        // a cada quadro pausado, o início do jogo é reancorado no tempo
+        // atual, travando o relógio no segundo atual — a mesma técnica do
+        // congelamento do chefão em updateGamePhase(). O ajuste antigo
+        // (descontar o tempo pausado só na retomada, com pauseStartFrameNow)
+        // falhava no navegador real e o contador caía durante a pausa; o
+        // travamento por quadro não depende de nenhum marcador sobreviver
+        // até a retomada. Os demais sistemas já congelam sozinhos, pois o
+        // loop retorna antes de atualizá-los — inclusive o escudo inicial,
+        // cujo timer só desce em updateShield(), que não roda pausado.
         if (gameState.gameStartTime !== 0) {
-            gameState.gameStartTime += (frameNow - pauseStartFrameNow);
+            gameState.gameStartTime = (frameNow || Date.now()) - gameState.timeInGame * 1000;
         }
-        pauseStartFrameNow = 0;
+        drawPauseOverlay(); return;
     }
 
     // Power-up inicial na primeira carga (o jogo começa sem passar por restartGame).
@@ -5833,6 +6047,11 @@ function gameLoop(currentTime) {
         drawPlayer();
     }
 
+    // Raios da jogadora (rodada 10): desenhados DEPOIS dela, por cima dela
+    // e dos inimigos — antes ficavam por baixo do sprite e o tiro aparecia
+    // atrás dela. As balas inimigas já foram desenhadas antes (drawBullets()).
+    drawBullets(true);
+
     ctx.restore(); // Fim do tremor de tela — o HUD fica parado.
 
     // Desenha HUD
@@ -5884,7 +6103,6 @@ function restartGame() {
     specialAnimTimer = 0;
     isInSpecialAnim = false;
     gameOverStuckFrames = 0;
-    pauseStartFrameNow = 0;
     museShakeFrames = 0;
     museShakeMag = 0;
     posX = 100;
