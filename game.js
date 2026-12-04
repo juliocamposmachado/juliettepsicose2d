@@ -2445,6 +2445,332 @@ function drawWaterfallFX() {
     ctx.restore();
 }
 
+// === VIDA AMBIENTE DOS FUNDOS (rodada 6) ===
+// Movimento sutil por cima das imagens Golden Axe: vento nas árvores e
+// cipós, fumaça, neve, poeira, brilhos. A imagem continua sendo O fundo
+// (nada do sistema de camadas removido na rodada 4 volta); são só efeitos
+// leves por cima, sempre por baixo do personagem/inimigos/HUD (chamado
+// logo após drawBackground, junto com drawWaterfallFX). Coordenadas em
+// frações da imagem (0–1), como drawWaterfallFX. Partículas "tile" ficam
+// grudadas na imagem quando o fundo rola (desenhadas por tile);
+// partículas "screen" são atmosféricas e cobrem a tela inteira. Só a fase
+// certa, só com renderEffects ligado. Total por fase: 6–49 partículas.
+function hexA(hex, a) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+// kind: leaf (folha caindo), mist (névoa), smoke/steam (fumaça subindo),
+// snow (floco, screen), aurora (faixa, screen), sway (risco balançando),
+// swayFan (leque de 3 riscos), swayCurve (cipó curvo), swayDown (cabo
+// pendurado), beam (holofote), glow (brilho pulsante), orb (orbe com
+// núcleo), window (janela piscando), flash (relâmpago), lamp (lâmpada
+// balançando), dust (poeira), spark (faísca subindo).
+const ambientParticles = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [], 8: [] };
+let ambientLifeReady = false;
+function initAmbientLife() {
+    if (ambientLifeReady) return;
+    ambientLifeReady = true;
+    const R = Math.random;
+    // --- Fase 1 Selva: folhas caindo, névoa deslizando, cipós balançando ---
+    for (let i = 0; i < 12; i++) ambientParticles[1].push({ kind: 'leaf', x: 0.05 + R() * 0.9, y: R() * 0.9, size: 3 + R() * 2.5, speed: 0.0005 + R() * 0.0007, sway: 0.0003 + R() * 0.0004, phase: R() * Math.PI * 2, alpha: 0.25 + R() * 0.2, color: R() < 0.5 ? '#7fae4a' : '#a8c86a' });
+    for (let i = 0; i < 6; i++) ambientParticles[1].push({ kind: 'mist', x: 0.1 + R() * 0.8, y: 0.48 + R() * 0.2, r: 30 + R() * 25, speed: 0.0002, phase: R() * Math.PI * 2, alpha: 0.04 + R() * 0.04, color: '#cfe0e8', x0: 0.08, x1: 0.92 });
+    for (const vx of [0.02, 0.13, 0.21, 0.85, 0.96]) ambientParticles[1].push({ kind: 'swayCurve', x: vx, y0: 0.02, y1: 0.30, amp: 8, speed: 0.5 + R() * 0.3, phase: R() * Math.PI * 2, alpha: 0.25, color: '#5a7a3a', w: 3 });
+    // --- Fase 2 Base 1: holofotes varrendo, fumaça das barracas, grama ---
+    ambientParticles[2].push({ kind: 'beam', x: 0.245, y: 0.285, baseAngle: -0.95, len: 0.85, width: 70, speed: 0.22, phase: 0 });
+    ambientParticles[2].push({ kind: 'beam', x: 0.685, y: 0.375, baseAngle: -0.70, len: 0.80, width: 70, speed: 0.18, phase: 2.1 });
+    for (const [sx, sy] of [[0.06, 0.56], [0.31, 0.56], [0.49, 0.58], [0.73, 0.56], [0.85, 0.60], [0.58, 0.60]]) ambientParticles[2].push({ kind: 'smoke', x: sx, y: sy, y0: sy, yTop: sy - 0.22, x0: sx, r: 10 + R() * 10, speed: 0.0004 + R() * 0.0003, phase: R() * Math.PI * 2, alpha: 0.05 + R() * 0.03, color: '#cfc8bb' });
+    for (const gx of [0.06, 0.15, 0.28, 0.42, 0.55, 0.68, 0.82, 0.94]) ambientParticles[2].push({ kind: 'sway', x: gx, y: 0.90 + R() * 0.06, len: 0.016, amp: 3, speed: 0.7 + R() * 0.4, phase: R() * Math.PI * 2, alpha: 0.35, color: '#8fae5a', w: 2 });
+    // --- Fase 3 Cachoeira: drawWaterfallFX continua; só pinheiros das bordas ---
+    for (const [px, py, pl] of [[0.045, 0.18, 0.04], [0.96, 0.32, 0.04], [0.285, 0.64, 0.03], [0.765, 0.64, 0.03], [0.075, 0.40, 0.035], [0.925, 0.48, 0.035]]) ambientParticles[3].push({ kind: 'swayFan', x: px, y: py, len: pl, amp: 4, spread: 8, speed: 0.6 + R() * 0.3, phase: R() * Math.PI * 2, alpha: 0.35, color: '#2f6b3a', w: 2 });
+    // --- Fase 4 Base 2: fumaça das chaminés, janelas piscando ---
+    for (const [sx, sy] of [[0.19, 0.14], [0.19, 0.17], [0.74, 0.26], [0.74, 0.29], [0.36, 0.19], [0.49, 0.27], [0.57, 0.29], [0.63, 0.31], [0.02, 0.21], [0.55, 0.33]]) ambientParticles[4].push({ kind: 'smoke', x: sx, y: sy, y0: sy, yTop: sy - 0.20, x0: sx, r: 10 + R() * 10, speed: 0.0004 + R() * 0.0003, phase: R() * Math.PI * 2, alpha: 0.06 + R() * 0.03, color: '#9a94a8' });
+    for (const [wx, wy] of [[0.115, 0.375], [0.135, 0.415], [0.225, 0.395], [0.255, 0.435], [0.355, 0.41], [0.385, 0.47], [0.52, 0.56], [0.56, 0.60], [0.755, 0.52], [0.975, 0.535]]) ambientParticles[4].push({ kind: 'window', x: wx, y: wy, w: 9, h: 12, speed: 0.25 + R() * 0.35, phase: R() * Math.PI * 2, color: '#ffd75e' });
+    // --- Fase 5 Campo de Neve: neve caindo, aurora, pinheiros balançando ---
+    for (let i = 0; i < 40; i++) ambientParticles[5].push({ kind: 'snow', screen: true, x: R() * CANVAS_WIDTH, y: R(), size: 2 + R() * 2, speed: 0.001 + R() * 0.0015, phase: R() * Math.PI * 2, alpha: 0.3 + R() * 0.4 });
+    for (const [ay, ah, as] of [[0.04, 0.06, 0.15], [0.13, 0.07, 0.22], [0.21, 0.06, 0.18]]) ambientParticles[5].push({ kind: 'aurora', screen: true, y: ay, h: ah, speed: as, phase: R() * Math.PI * 2, alpha: 0.04 + R() * 0.03 });
+    for (const [px, py, pl] of [[0.05, 0.20, 0.04], [0.185, 0.28, 0.038], [0.31, 0.46, 0.03], [0.85, 0.34, 0.038], [0.94, 0.30, 0.038], [0.68, 0.48, 0.028]]) ambientParticles[5].push({ kind: 'swayFan', x: px, y: py, len: pl, amp: 4, spread: 8, speed: 0.6 + R() * 0.3, phase: R() * Math.PI * 2, alpha: 0.3, color: '#9fc4e8', w: 2 });
+    // --- Fase 6 Zona de Energia: orbes pulsando, relâmpago, vapor das torres ---
+    for (const [ox, oy, oc, or_] of [[0.16, 0.26, '#b678ff', 22], [0.47, 0.20, '#66ccff', 24], [0.42, 0.52, '#66ccff', 20], [0.80, 0.60, '#66ccff', 20], [0.45, 0.42, '#b678ff', 12], [0.81, 0.45, '#b678ff', 12]]) ambientParticles[6].push({ kind: 'orb', x: ox, y: oy, r: or_, color: oc, speed: 0.8 + R() * 0.5, phase: R() * Math.PI * 2, alpha: 0.15 + R() * 0.1 });
+    ambientParticles[6].push({ kind: 'flash', pts: [[0.40, 0.10], [0.44, 0.18], [0.41, 0.24], [0.47, 0.32], [0.44, 0.40]], period: 6.5, phase: 0 });
+    ambientParticles[6].push({ kind: 'flash', pts: [[0.86, 0.16], [0.90, 0.22], [0.87, 0.28], [0.93, 0.36]], period: 8.0, phase: 3.0 });
+    for (const [sx, sy] of [[0.10, 0.14], [0.25, 0.08], [0.37, 0.28], [0.74, 0.10], [0.86, 0.32], [0.49, 0.30]]) ambientParticles[6].push({ kind: 'steam', x: sx, y: sy, y0: sy, yTop: sy - 0.18, x0: sx, r: 12 + R() * 10, speed: 0.0005 + R() * 0.0003, phase: R() * Math.PI * 2, alpha: 0.05 + R() * 0.03, color: '#b9a8e8' });
+    // --- Fase 7 Hangar: lâmpadas balançando, poeira nos feixes de luz, ganchos ---
+    for (const [lx, ly, lr] of [[0.115, 0.135, 34], [0.315, 0.30, 26], [0.525, 0.105, 38], [0.675, 0.225, 28], [0.845, 0.26, 30]]) ambientParticles[7].push({ kind: 'lamp', x: lx, y: ly, r: lr, amp: 5, speed: 0.5 + R() * 0.3, phase: R() * Math.PI * 2, alpha: 0.10 + R() * 0.06, color: '#ffcf6e' });
+    for (let i = 0; i < 14; i++) ambientParticles[7].push({ kind: 'dust', x: 0.50 + R() * 0.36, y: 0.30 + R() * 0.32, size: 1.5 + R(), speed: 0.5 + R() * 0.6, phase: R() * Math.PI * 2, alpha: 0.12 + R() * 0.18 });
+    for (const [hx, hy, hl] of [[0.165, 0.05, 0.30], [0.50, 0.06, 0.32], [0.83, 0.04, 0.20]]) ambientParticles[7].push({ kind: 'swayDown', x: hx, y: hy, len: hl, amp: 4, speed: 0.45 + R() * 0.25, phase: R() * Math.PI * 2, alpha: 0.5, color: '#2a2a33', w: 2 });
+    // --- Fase 8 Fortaleza: cristais pulsando, névoa no chão, faíscas subindo ---
+    for (const [cx, cy, cr] of [[0.13, 0.15, 55], [0.86, 0.15, 55], [0.16, 0.58, 60], [0.50, 0.45, 70], [0.80, 0.58, 60], [0.36, 0.62, 35], [0.70, 0.62, 35]]) ambientParticles[8].push({ kind: 'glow', x: cx, y: cy, r: cr, color: '#c07dff', speed: 0.6 + R() * 0.4, phase: R() * Math.PI * 2, alpha: 0.08 + R() * 0.08 });
+    for (let i = 0; i < 6; i++) ambientParticles[8].push({ kind: 'mist', x: 0.05 + R() * 0.9, y: 0.78 + R() * 0.14, r: 30 + R() * 20, speed: 0.0002, phase: R() * Math.PI * 2, alpha: 0.05 + R() * 0.04, color: '#b9a8c8', x0: 0.03, x1: 0.97 });
+    for (let i = 0; i < 10; i++) ambientParticles[8].push({ kind: 'spark', x: 0.10 + R() * 0.8, y: 0.35 + R() * 0.35, y0: 0.70, yTop: 0.20, speed: 0.0004 + R() * 0.0004, phase: R() * Math.PI * 2, alpha: 0.15 + R() * 0.3 });
+}
+
+function updateAmbientParticle(p, time) {
+    switch (p.kind) {
+        case 'leaf':
+            p.y += p.speed;
+            p.x += Math.sin(time * 0.9 + p.phase) * p.sway;
+            if (p.y > 0.95) { p.y = 0.02; p.x = 0.05 + Math.random() * 0.9; }
+            break;
+        case 'mist':
+            p.x += p.speed;
+            if (p.x > p.x1) p.x = p.x0;
+            break;
+        case 'smoke':
+        case 'steam':
+            p.y -= p.speed;
+            p.x += Math.sin(time * 0.5 + p.phase) * 0.0001;
+            if (p.y < p.yTop) { p.y = p.y0; p.x = p.x0 + (Math.random() - 0.5) * 0.01; }
+            break;
+        case 'snow':
+            p.y += p.speed;
+            p.x += Math.sin(time * 1.2 + p.phase) * 0.6;
+            if (p.y > 1.02) { p.y = -0.01; p.x = Math.random() * CANVAS_WIDTH; }
+            if (p.x < -4) p.x = CANVAS_WIDTH + 4;
+            if (p.x > CANVAS_WIDTH + 4) p.x = -4;
+            break;
+        case 'dust':
+            p.x += Math.sin(time * 0.4 + p.phase) * 0.0002;
+            p.y -= 0.0001;
+            if (p.y < 0.28) p.y = 0.62;
+            break;
+        case 'spark':
+            p.y -= p.speed;
+            if (p.y < p.yTop) { p.y = p.y0; p.x = 0.10 + Math.random() * 0.8; }
+            break;
+        default:
+            break; // sway, swayFan, swayCurve, swayDown, beam, glow, orb, window, flash, lamp, aurora: só o tempo move
+    }
+}
+
+function drawAmbientParticle(p, x0, time, bgW, bgH) {
+    const sx = p.screen ? p.x : x0 + p.x * bgW;
+    const sy = p.y * bgH;
+    switch (p.kind) {
+        case 'leaf':
+        case 'snow': {
+            ctx.globalAlpha = p.alpha;
+            ctx.fillStyle = p.kind === 'snow' ? '#ffffff' : p.color;
+            ctx.beginPath();
+            ctx.arc(sx, sy, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+        case 'mist': {
+            const a = p.alpha * (0.7 + 0.3 * Math.sin(time * 0.6 + p.phase));
+            const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, p.r);
+            g.addColorStop(0, hexA(p.color, a));
+            g.addColorStop(1, hexA(p.color, 0));
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(sx, sy, p.r, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+        case 'smoke':
+        case 'steam': {
+            // Some ao subir (a fumaça se dissipa).
+            const fade = Math.max(0.15, 1 - (p.y0 - p.y) / (p.y0 - p.yTop));
+            const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, p.r);
+            g.addColorStop(0, hexA(p.color, p.alpha * fade));
+            g.addColorStop(1, hexA(p.color, 0));
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(sx, sy, p.r, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+        case 'aurora': {
+            const a = p.alpha * (0.6 + 0.4 * Math.sin(time * p.speed + p.phase));
+            const g = ctx.createLinearGradient(0, 0, CANVAS_WIDTH, 0);
+            g.addColorStop(0, 'rgba(80, 255, 160, 0)');
+            g.addColorStop(0.25, `rgba(80, 255, 160, ${a})`);
+            g.addColorStop(0.5, `rgba(160, 80, 255, ${a * 0.8})`);
+            g.addColorStop(0.75, `rgba(80, 255, 160, ${a})`);
+            g.addColorStop(1, 'rgba(160, 80, 255, 0)');
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = g;
+            ctx.fillRect(0, sy, CANVAS_WIDTH, p.h * bgH);
+            break;
+        }
+        case 'sway': {
+            const tip = Math.sin(time * p.speed + p.phase) * p.amp;
+            ctx.globalAlpha = p.alpha;
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = p.w;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(sx + tip, sy - p.len * bgH);
+            ctx.stroke();
+            break;
+        }
+        case 'swayFan': {
+            const tip = Math.sin(time * p.speed + p.phase) * p.amp;
+            const lenPx = p.len * bgH;
+            ctx.globalAlpha = p.alpha;
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = p.w;
+            for (let k = -1; k <= 1; k++) {
+                ctx.beginPath();
+                ctx.moveTo(sx, sy);
+                ctx.lineTo(sx + k * p.spread + tip, sy - lenPx * (1 - 0.15 * Math.abs(k)));
+                ctx.stroke();
+            }
+            break;
+        }
+        case 'swayCurve': {
+            const sway = Math.sin(time * p.speed + p.phase) * p.amp;
+            const yTop = p.y0 * bgH;
+            const yBot = p.y1 * bgH;
+            const midY = (yTop + yBot) / 2;
+            ctx.globalAlpha = p.alpha;
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = p.w;
+            ctx.beginPath();
+            ctx.moveTo(sx, yTop);
+            ctx.quadraticCurveTo(sx + sway * 0.5, midY, sx + sway, yBot);
+            ctx.stroke();
+            break;
+        }
+        case 'swayDown': {
+            const tip = Math.sin(time * p.speed + p.phase) * p.amp;
+            const lenPx = p.len * bgH;
+            ctx.globalAlpha = p.alpha;
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = p.w;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(sx + tip, sy + lenPx);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(sx + tip, sy + lenPx, 4, 0, Math.PI * 2);
+            ctx.stroke();
+            break;
+        }
+        case 'beam': {
+            const ang = p.baseAngle + Math.sin(time * p.speed + p.phase) * 0.10;
+            const lenPx = p.len * bgH;
+            const fx = sx + Math.cos(ang) * lenPx;
+            const fy = sy + Math.sin(ang) * lenPx;
+            const px = -Math.sin(ang), py = Math.cos(ang);
+            const g = ctx.createLinearGradient(sx, sy, fx, fy);
+            g.addColorStop(0, 'rgba(255, 240, 170, 0.10)');
+            g.addColorStop(1, 'rgba(255, 240, 170, 0)');
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.moveTo(sx + px * 4, sy + py * 4);
+            ctx.lineTo(fx + px * p.width / 2, fy + py * p.width / 2);
+            ctx.lineTo(fx - px * p.width / 2, fy - py * p.width / 2);
+            ctx.lineTo(sx - px * 4, sy - py * 4);
+            ctx.closePath();
+            ctx.fill();
+            break;
+        }
+        case 'glow':
+        case 'orb': {
+            const pulse = 0.65 + 0.35 * Math.sin(time * p.speed + p.phase);
+            const bob = p.kind === 'orb' ? Math.sin(time * 0.7 + p.phase) * 0.008 * bgH : 0;
+            const g = ctx.createRadialGradient(sx, sy + bob, 0, sx, sy + bob, p.r);
+            g.addColorStop(0, hexA(p.color, p.alpha * pulse));
+            g.addColorStop(1, hexA(p.color, 0));
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(sx, sy + bob, p.r, 0, Math.PI * 2);
+            ctx.fill();
+            if (p.kind === 'orb') {
+                ctx.globalAlpha = 0.5 * pulse;
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(sx, sy + bob, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            break;
+        }
+        case 'lamp': {
+            const swayX = Math.sin(time * p.speed + p.phase) * p.amp;
+            const pulse = 0.8 + 0.2 * Math.sin(time * 0.9 + p.phase);
+            const g = ctx.createRadialGradient(sx + swayX, sy, 0, sx + swayX, sy, p.r);
+            g.addColorStop(0, hexA(p.color, p.alpha * pulse));
+            g.addColorStop(1, hexA(p.color, 0));
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(sx + swayX, sy, p.r, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+        case 'window': {
+            ctx.globalAlpha = 0.10 + 0.30 * Math.max(0, Math.sin(time * p.speed + p.phase));
+            ctx.fillStyle = p.color;
+            ctx.fillRect(sx - p.w / 2, sy - p.h / 2, p.w, p.h);
+            break;
+        }
+        case 'flash': {
+            if (((time + p.phase) % p.period) < 0.18) {
+                ctx.globalAlpha = 0.22;
+                ctx.strokeStyle = '#bfe6ff';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                p.pts.forEach(([fx, fy], i) => {
+                    const px = x0 + fx * bgW, py = fy * bgH;
+                    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                });
+                ctx.stroke();
+            }
+            break;
+        }
+        case 'dust': {
+            ctx.globalAlpha = p.alpha * (0.5 + 0.5 * Math.sin(time * p.speed + p.phase));
+            ctx.fillStyle = '#ffe9b0';
+            ctx.beginPath();
+            ctx.arc(sx, sy, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+        case 'spark': {
+            ctx.globalAlpha = p.alpha * (0.4 + 0.6 * Math.max(0, Math.sin(time * 1.5 + p.phase)));
+            ctx.fillStyle = '#e0b3ff';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 2, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+    }
+    ctx.globalAlpha = 1;
+}
+
+function drawAmbientLife() {
+    if (!renderEffects) return;
+    initAmbientLife();
+    const parts = ambientParticles[gameState.currentPhase];
+    if (!parts || parts.length === 0) return;
+    const bgH = CANVAS_HEIGHT - (frameHeight * scale) - 20;
+    const bgW = CANVAS_WIDTH;
+    const time = (frameNow || 0) * 0.001;
+    for (const p of parts) updateAmbientParticle(p, time);
+    ctx.save();
+    // Efeitos atmosféricos de tela cheia (neve, aurora): uma só vez.
+    for (const p of parts) {
+        if (p.screen) drawAmbientParticle(p, 0, time, bgW, bgH);
+    }
+    // Efeitos grudados na imagem: por tile, como o fundo e a cachoeira.
+    const numRepeats = Math.ceil(CANVAS_WIDTH / bgW) + 2;
+    for (let i = -1; i < numRepeats; i++) {
+        const x0 = (backgroundX % bgW) + (i * bgW);
+        if (x0 > CANVAS_WIDTH || x0 + bgW < 0) continue;
+        for (const p of parts) {
+            if (!p.screen) drawAmbientParticle(p, x0, time, bgW, bgH);
+        }
+    }
+    ctx.restore();
+}
+
 // Scanlines leves (efeito CRT de fliperama) por cima de tudo.
 // Desligam junto com renderEffects.
 function drawScanlines() {
@@ -5195,6 +5521,8 @@ function gameLoop(currentTime) {
     drawBackground();
     // Animação da Cachoeira (só fase 3): filetes, névoa e brilho no lago.
     drawWaterfallFX();
+    // Vida ambiente dos fundos (todas as fases): vento, fumaça, neve, etc.
+    drawAmbientLife();
     
     // Desenha plataformas e canhões fixos
     drawPlatforms();
