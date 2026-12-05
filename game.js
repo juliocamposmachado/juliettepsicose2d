@@ -452,6 +452,17 @@ jollyCompanionFrames.forEach((image, index) => {
     image.src = `assets/jolly-fly/frames/frame_${String(index).padStart(3, '0')}.png`;
 });
 
+// Jolly GÊNIO DO FURACÃO (rodada 25): 8 quadros RGBA 256×256 — o mesmo
+// bufão de chapéu roxo, agora só a parte de cima do corpo emergindo de
+// um redemoinho roxo/azulado (mini-tornado de tempestade). União medida:
+// x 44..213, y 44..244 (169×200), centro x 128,5, base do vórtice y=244
+// — mesma âncora dos quadros voadores, então o desenho de imagem inteira
+// da rodada 23 continua valendo. Os quadros voadores ficam como reserva.
+const jollyGenieFrames = Array.from({ length: 8 }, () => new Image());
+jollyGenieFrames.forEach((image, index) => {
+    image.src = `assets/jolly-genie/frames/frame_${String(index).padStart(3, '0')}.png`;
+});
+
 // Cache dos frames do Muse já mascarados (canvas 256×256 com feather).
 const museBossMaskedCache = {};
 const MUSE_MASK_SIZE = 256;
@@ -669,7 +680,38 @@ const JOLLY_FIELD_MAX_ENERGY = 100;
 const JOLLY_FIELD_BLOCK_COST = 34; // 3 balas para esvaziar (100 / 34)
 const JOLLY_FIELD_RECHARGE_DELAY = 90; // ~1,5 s sem energia após o último bloqueio
 const JOLLY_FIELD_RECHARGE_RATE = 20 / 60; // +20/s depois do atraso
-let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0, fieldFlash: 0, fireCooldown: 0 };
+let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0, fieldFlash: 0, fireCooldown: 0, genieTimer: 0, genieRise: 0, peekTimer: 480, vortexAngle: 0 };
+
+// === JOLLY GÊNIO DO FURACÃO (rodada 25) ===
+// O corpo dele é o redemoinho: o vórtice fica girando ao lado da
+// jogadora o tempo todo, e o gênio surge de dentro dele quando AGE
+// (tiro de apoio, bloqueio do campo de força) ou para uma espiadinha
+// de vez em quando, afundando de volta após ~1 s sem agir. `genieRise`
+// 0..1 abre a janela do quadro de baixo para cima (GENIE_HIDE_Y é a
+// linha da borda do vórtice: com rise=0 só o redemoinho aparece).
+const GENIE_HIDE_Y = 135;      // linha da borda do vórtice (no quadro 256)
+const GENIE_VISIBLE_FRAMES = 60; // ~1 s visível após cada ação
+const GENIE_PEEK_FRAMES = 90;    // ~1,5 s de espiadinha
+const GENIE_PEEK_MIN = 480;      // ~8 s entre espiadinhas
+const GENIE_PEEK_MAX = 720;      // ~12 s entre espiadinhas
+
+function jollyGenieArtReady() {
+    return jollyGenieFrames.some(img => img && img.complete && img.naturalWidth > 0);
+}
+
+// O gênio surge do vórtice com uma fumacinha roxa (só quando estava
+// escondido — se já estava visível, só renova o tempo). `frames` é o
+// tempo que ele fica visível (60 após agir, 90 na espiadinha).
+function jollyGenieAppear(frames) {
+    const duration = frames || GENIE_VISIBLE_FRAMES;
+    if (jollyCompanion.genieTimer <= 0) {
+        for (let i = 0; i < 10; i++) {
+            addParticle({ x: jollyCompanion.x + (Math.random() - 0.5) * 30, y: jollyCompanion.y + 10 + (Math.random() - 0.5) * 10, vx: (Math.random() - 0.5) * 2, vy: -Math.random() * 1.5 - 0.5, life: 20, color: Math.random() > 0.5 ? '#e0a0ff' : '#ffffff', size: Math.random() * 2 + 2 });
+        }
+        playSound('jollyAppear', 800, 50);
+    }
+    jollyCompanion.genieTimer = duration;
+}
 
 // === TIRO DE APOIO DO JOLLY (rodada 24) ===
 // O companheiro atira sozinho esferas de energia roxa no inimigo vivo
@@ -3557,6 +3599,11 @@ function resetJollyCompanion() {
     jollyCompanion.fieldDelay = 0;
     jollyCompanion.fieldFlash = 0;
     jollyCompanion.fireCooldown = 42; // rodada 24: ~0,7 s de graça ao (re)começar
+    // Rodada 25: no (re)começo volta só o redemoinho — o gênio surge
+    // quando agir (ou na primeira espiadinha, em ~8–12 s).
+    jollyCompanion.genieTimer = 0;
+    jollyCompanion.genieRise = 0;
+    jollyCompanion.peekTimer = GENIE_PEEK_MIN + Math.floor(Math.random() * (GENIE_PEEK_MAX - GENIE_PEEK_MIN));
 }
 
 // Segue a jogadora com atraso (lerp 0.06 por quadro): ele "segue", não
@@ -3578,26 +3625,60 @@ function updateJollyCompanion() {
         jollyCompanion.frameTimer = 0;
         jollyCompanion.frame = (jollyCompanion.frame + 1) % jollyCompanionFrames.length;
     }
+    // Rodada 25 — GÊNIO DO FURACÃO: o vórtice gira sem parar; o gênio
+    // fica visível enquanto genieTimer > 0 e afunda ~1 s depois de agir;
+    // escondido, o relógio da espiadinha conta (~8–12 s) e ele surge por
+    // ~1,5 s para acenar. genieRise abre/fecha a janela do quadro com
+    // suavidade (0,15 por quadro). Tudo congela na pausa, pois o update
+    // não roda quando pausado — como o resto do companheiro.
+    jollyCompanion.vortexAngle += 0.12;
+    if (jollyCompanion.genieTimer > 0) {
+        jollyCompanion.genieTimer--;
+    } else {
+        jollyCompanion.peekTimer--;
+        if (jollyCompanion.peekTimer <= 0) {
+            jollyGenieAppear(GENIE_PEEK_FRAMES);
+            jollyCompanion.peekTimer = GENIE_PEEK_MIN + Math.floor(Math.random() * (GENIE_PEEK_MAX - GENIE_PEEK_MIN));
+        }
+    }
+    const riseTarget = jollyCompanion.genieTimer > 0 ? 1 : 0;
+    jollyCompanion.genieRise += (riseTarget - jollyCompanion.genieRise) * 0.15;
+    if (Math.abs(jollyCompanion.genieRise - riseTarget) < 0.01) jollyCompanion.genieRise = riseTarget;
 }
 
-// Desenha o companheiro com a imagem inteira (sem recorte, rodada 23),
-// ~90 px de altura visível, balanço senoidal e espelhado com o olhar da
-// jogadora. Sem colisão, dano, tiro ou filtro de cor — só o brilho roxo
-// suave da aura. Se nenhum quadro carregou, não desenha nada (o jogo segue
-// normal).
+// Desenha o companheiro GÊNIO DO FURACÃO (rodada 25) com a imagem
+// inteira (sem recorte, rodada 23), ~90 px de altura visível, balanço
+// senoidal e espelhado com o olhar da jogadora. O redemoinho está
+// sempre lá, girando; o gênio surge de dentro dele conforme genieRise
+// (0 = só o vórtice, 1 = quadro inteiro) — a janela do quadro abre de
+// baixo para cima, com a base do vórtice sempre ancorada no mesmo lugar,
+// então nada treme nem corta. Ao redor do vórtice giram faíscas em
+// espiral (procedural, na metade de baixo, sem cobrir o gênio). Se a
+// arte do gênio ainda não carregou, usa os quadros voadores (reserva)
+// com o quadro inteiro. Sem colisão, dano ou filtro de cor — só o brilho
+// roxo suave da aura. Se nenhum quadro carregou, não desenha nada.
 function drawJollyCompanion() {
     if (!jollyCompanion.placed) resetJollyCompanion();
-    const img = jollyCompanionFrames[jollyCompanion.frame];
+    const useGenie = jollyGenieArtReady();
+    const frames = useGenie ? jollyGenieFrames : jollyCompanionFrames;
+    const img = frames[jollyCompanion.frame];
     if (!img || !img.complete || img.naturalWidth === 0) return;
     // Imagem inteira num retângulo fixo: o centro do conteúdo (x=128,
     // y=143 no quadro) fica no centro do companheiro, então o conteúdo
     // ocupa exatamente o mesmo lugar que antes (união 186×201 centrada),
-    // só que sem recorte — nada de salto ao trocar de quadro.
+    // só que sem recorte — nada de salto ao trocar de quadro. Com o
+    // gênio, a janela sobe conforme genieRise: sy vai de GENIE_HIDE_Y
+    // (só o vórtice) até 0 (quadro inteiro), com a base fixa.
     const drawSize = JOLLY_COMPANION_DRAW_SIZE;
     const scale = JOLLY_COMPANION_SCALE;
     const bob = Math.sin((frameNow || 0) * 0.0022) * 6;
     const drawX = jollyCompanion.x - 128 * scale;
     const drawY = jollyCompanion.y - JOLLY_CONTENT_CENTER_Y * scale + bob;
+    const rise = useGenie ? jollyCompanion.genieRise : 1;
+    const srcY = GENIE_HIDE_Y * (1 - rise);
+    const srcH = 256 - srcY;
+    const destY = drawY + srcY * scale;
+    const destH = srcH * scale;
     // Aura mais fraca/apagada quando o campo está caído/recarregando
     // (rodada 21): a energia do campo dita o brilho do companheiro —
     // sem energia, sem brilho e meio transparente; com energia cheia,
@@ -3610,9 +3691,27 @@ function drawJollyCompanion() {
     if (!facingRight) {
         ctx.translate(jollyCompanion.x, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(img, -drawSize / 2, drawY, drawSize, drawSize);
+        ctx.drawImage(img, 0, srcY, 256, srcH, -drawSize / 2, destY, drawSize, destH);
     } else {
-        ctx.drawImage(img, drawX, drawY, drawSize, drawSize);
+        ctx.drawImage(img, 0, srcY, 256, srcH, drawX, destY, drawSize, destH);
+    }
+    ctx.restore();
+    // Faíscas em espiral ao redor do vórtice (rodada 25): 8 pontinhos
+    // roxos/azuis orbitando a metade de baixo do companheiro (o vórtice
+    // fica de y≈-12 a y≈+45 do centro dele), sem cobrir o gênio — o
+    // ângulo avança no update, então congela na pausa junto com o resto.
+    const va = jollyCompanion.vortexAngle;
+    ctx.save();
+    for (let i = 0; i < 8; i++) {
+        const a = va + i * Math.PI / 4;
+        const breathe = 0.7 + 0.3 * Math.sin(a * 2);
+        const px = jollyCompanion.x + Math.cos(a) * 30 * breathe;
+        const py = jollyCompanion.y + 16 + Math.sin(a) * 14 * breathe;
+        ctx.globalAlpha = 0.55 + 0.35 * Math.sin(a * 2 + va);
+        ctx.fillStyle = i % 2 === 0 ? '#cc66ff' : '#66aaff';
+        ctx.beginPath();
+        ctx.arc(px, py, 2, 0, Math.PI * 2);
+        ctx.fill();
     }
     ctx.restore();
 }
@@ -3688,6 +3787,8 @@ function updateJollySupportFire() {
         addParticle({ x: jollyCompanion.x, y: jollyCompanion.y, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3, life: 12, color: Math.random() > 0.5 ? '#e0a0ff' : '#cc66ff', size: Math.random() * 2 + 1.5 });
     }
     playSound('jollyShot', 1500, 70);
+    // Rodada 25: ao atirar, o gênio surge do vórtice (fumacinha roxa).
+    jollyGenieAppear();
     jollyCompanion.fireCooldown = JOLLY_FIRE_INTERVAL;
 }
 
@@ -4138,6 +4239,8 @@ function checkCollisions() {
                     jollyCompanion.fieldEnergy = Math.max(0, jollyCompanion.fieldEnergy - JOLLY_FIELD_BLOCK_COST);
                     jollyCompanion.fieldDelay = JOLLY_FIELD_RECHARGE_DELAY;
                     jollyCompanion.fieldFlash = 10; // rodada 22: anel pisca ~10 quadros
+                    // Rodada 25: ao bloquear, o gênio surge do vórtice (fumacinha roxa).
+                    jollyGenieAppear();
                     continue;
                 }
             }
