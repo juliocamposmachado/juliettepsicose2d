@@ -389,12 +389,12 @@ playerImages.arma_disparando_90_graus.src = 'assets/03 arma para cima disparando
 
 // Carregar os oito quadros da nova animação de ataque
 playerImages.attackFrames.forEach((image, index) => {
-    image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png?v=17`;
+    image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png?v=18`;
 });
 
 // Carregar os 64 quadros da animação de disparo (8 direções x 8 quadros).
 playerImages.shootFrames.forEach((image, index) => {
-    image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png?v=17`;
+    image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png?v=18`;
 });
 
 // Carregar as seis animações exportadas pelo SpriteForge Studio.
@@ -408,16 +408,16 @@ for (const [folder, frames] of Object.entries({
     death: playerImages.deathFrames
 })) {
     frames.forEach((image, index) => {
-        image.src = `assets/${folder}/frames/frame_${String(index).padStart(3, '0')}.png?v=17`;
+        image.src = `assets/${folder}/frames/frame_${String(index).padStart(3, '0')}.png?v=18`;
     });
 }
 
 // Imagens de fundo: uma por fase (Golden Axe, pixel art 16-bit), carregadas
 // a partir do campo `bg` de cada área em CONTRA_STAGES.
-// `?v=17` (rodada 17): cache-busting para o navegador nunca servir imagem velha.
+// `?v=18` (rodada 17): cache-busting para o navegador nunca servir imagem velha.
 const stageBackgroundImgs = CONTRA_STAGES.map(stage => {
     const img = new Image();
-    img.src = stage.bg + '?v=17';
+    img.src = stage.bg + '?v=18';
     return img;
 });
 
@@ -1936,33 +1936,31 @@ const enemyAnimationFrames = {
 // recorte é ~127 em todas as animações, então o personagem não balança de
 // um lado para o outro ao trocar de quadro.
 const ENEMY_SPRITE_CROP = {
-    idle: { x: 40, y: 20, w: 176, h: 224 }, // re-medido na rodada 17 para os frames largos (união dos 8: x 40..215, y 20..243; centro ~128)
-    walk: { x: 62, y: 20, w: 132, h: 224 }, // re-medido na rodada 14 para os frames novos v2 (união dos 8: x 62..193, y 20..243; centro ~127,5; os frames v1 tinham só 77 px de largura — perfil fino demais)
-    run: { x: 51, y: 20, w: 152, h: 223 }, // re-medido na rodada 11 para os frames novos (união dos 8: x 51..202, y 20..242; centro ~127, igual aos demais)
-    jump: { x: 67, y: 26, w: 122, h: 218 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 67..188, y 26..243; centro ~127; bottom-align: todos os quadros com o pé em y=243, como no layout antigo)
-    hit: { x: 65, y: 20, w: 126, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 65..190, y 20..243; centro ~127)
-    death: { x: 70, y: 20, w: 116, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 70..185, y 20..243; centro ~127)
-    // Tiro (rodada 14): a união dos 64 quadros de Shoot (x 3..252, y 7..249).
-    // O recorte por direção existe porque as uniões variam muito — o raio
-    // aponta para lados diferentes e infla a largura do quadro (cima: 108 px;
-    // cima-direita: 250 px). O centro é ~127,5 em todos os blocos, então a
-    // personagem não balança ao trocar de direção; o raio fica dentro do
-    // recorte e não é cortado. Inimigos nunca entram em estado 'shoot'
-    // (updateEnemyAnimationState só produz idle/walk/run/jump/hit/death),
-    // mas a entrada deixa o fallback correto se algum dia entrarem.
+    idle: { x: 38, y: 18, w: 180, h: 229 }, // rodada 18: união x 40..215, y 20..244 + 2 px de folga (antes o recorte cortava 1 px do pé)
+    walk: { x: 60, y: 18, w: 136, h: 229 }, // rodada 18: união x 62..193, y 20..244 + 2 px de folga
+    run: { x: 49, y: 18, w: 157, h: 228 }, // rodada 18: união x 51..203, y 20..243 + 2 px de folga
+    jump: { x: 65, y: 24, w: 126, h: 223 }, // rodada 18: união x 67..188, y 26..244 + 2 px de folga
+    hit: { x: 63, y: 18, w: 130, h: 228 }, // rodada 18: união x 65..190, y 20..243 + 2 px de folga
+    death: { x: 68, y: 18, w: 120, h: 229 }, // rodada 18: união x 70..185, y 20..244 + 2 px de folga
+    // Tiro (rodada 14, re-medido na rodada 18): todos os recortes são a
+    // união verdadeira do conteúdo (alfa > 0) + 2 px de folga — antes
+    // alguns recortes cortavam 1 px do conteúdo. Bloco 0 (cima) refeito
+    // na rodada 18 (raio cortado no topo); bloco 1 (cima-direita) refeito
+    // na rodada 18 como espelho do bloco 7 (cima-esquerda, que estava
+    // limpo) — o gerador não conseguiu desenhar a diagonal sem cortar.
     // Blocos: 0=cima, 1=cima-direita, 2=direita, 3=baixo-direita, 4=baixo,
     // 5=baixo-esquerda, 6=esquerda, 7=cima-esquerda.
-    shoot: { x: 3, y: 7, w: 250, h: 243 },
-    shoot_up: { x: 74, y: 8, w: 108, h: 242 },
-    shoot_up_right: { x: 3, y: 12, w: 250, h: 238 },
-    shoot_right: { x: 45, y: 12, w: 166, h: 238 },
-    shoot_down_right: { x: 57, y: 8, w: 142, h: 242 },
-    shoot_down: { x: 69, y: 8, w: 117, h: 242 },
-    shoot_down_left: { x: 59, y: 8, w: 137, h: 242 },
-    shoot_left: { x: 53, y: 8, w: 150, h: 242 },
-    shoot_up_left: { x: 55, y: 7, w: 146, h: 243 },
+    shoot: { x: 43, y: 5, w: 170, h: 248 },
+    shoot_up: { x: 67, y: 6, w: 122, h: 247 },
+    shoot_up_right: { x: 53, y: 5, w: 150, h: 247 },
+    shoot_right: { x: 43, y: 10, w: 170, h: 243 },
+    shoot_down_right: { x: 55, y: 6, w: 146, h: 246 },
+    shoot_down: { x: 66, y: 6, w: 122, h: 246 },
+    shoot_down_left: { x: 57, y: 6, w: 141, h: 246 },
+    shoot_left: { x: 51, y: 6, w: 154, h: 246 },
+    shoot_up_left: { x: 53, y: 5, w: 150, h: 247 },
     // Sequência de ataque frontal (cópia do bloco da direita).
-    attack: { x: 45, y: 12, w: 166, h: 238 }
+    attack: { x: 43, y: 10, w: 170, h: 243 }
 };
 
 function updateEnemyAnimationState(enemy) {
