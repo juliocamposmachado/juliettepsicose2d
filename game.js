@@ -658,7 +658,7 @@ const JOLLY_FIELD_MAX_ENERGY = 100;
 const JOLLY_FIELD_BLOCK_COST = 34; // 3 balas para esvaziar (100 / 34)
 const JOLLY_FIELD_RECHARGE_DELAY = 90; // ~1,5 s sem energia após o último bloqueio
 const JOLLY_FIELD_RECHARGE_RATE = 20 / 60; // +20/s depois do atraso
-let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0 };
+let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0, fieldFlash: 0 };
 
 function jollyCompanionArtReady() {
     return jollyCompanionFrames.some(img => img && img.complete && img.naturalWidth > 0);
@@ -3533,6 +3533,7 @@ function resetJollyCompanion() {
     jollyCompanion.placed = true;
     jollyCompanion.fieldEnergy = JOLLY_FIELD_MAX_ENERGY;
     jollyCompanion.fieldDelay = 0;
+    jollyCompanion.fieldFlash = 0;
 }
 
 // Segue a jogadora com atraso (lerp 0.06 por quadro): ele "segue", não
@@ -3601,6 +3602,10 @@ function jollyFieldActive() {
 // Depois do último bloqueio: ~1,5 s sem energia, depois +20/s até 100.
 function updateJollyForceField() {
     if (gameState.gameOver) return;
+    // Flash de bloqueio (rodada 22): decai todo quadro, mesmo com a
+    // energia cheia — fica no topo, antes do retorno antecipado, para
+    // não ficar preso caso o campo já esteja em 100.
+    if (jollyCompanion.fieldFlash > 0) jollyCompanion.fieldFlash--;
     if (jollyCompanion.fieldEnergy >= JOLLY_FIELD_MAX_ENERGY) {
         jollyCompanion.fieldEnergy = JOLLY_FIELD_MAX_ENERGY;
         return;
@@ -3612,32 +3617,64 @@ function updateJollyForceField() {
     jollyCompanion.fieldEnergy = Math.min(JOLLY_FIELD_MAX_ENERGY, jollyCompanion.fieldEnergy + JOLLY_FIELD_RECHARGE_RATE);
 }
 
-// Bolha translúcida roxa ao redor da jogadora, com anel pulsante sutil.
-// Opacidade proporcional à energia do campo (some quando cai). Desenhada
-// depois da jogadora e do companheiro, antes do HUD — e nunca na tela de
-// Game Over (o campo desliga lá). É informação de jogo, não enfeite:
+// Bolha roxa INCONFUNDÍVEL ao redor da jogadora (rodada 22 — a da
+// rodada 21 era fraca demais: o teste ao vivo nunca a viu em 28 min).
+// O que mudou: preenchimento bem mais forte (~0,28 no meio, ~0,35 na
+// borda com energia cheia, ainda proporcional à energia e zerado no
+// centro para não roxear a jogadora), anel principal de 3 px roxo vivo
+// com brilho externo (halo + sombra), e flash de bloqueio: quando uma
+// bala morre na bolha, o anel engrossa (até 8 px), brilha mais e solta
+// um segundo anel que se expande por ~10 quadros. Desenhada depois da
+// jogadora, do companheiro e do escudo amarelo (que tem raio 55–63, bem
+// menor que os 95 da bolha), antes do HUD — e nunca na tela de Game
+// Over (o campo desliga lá). É informação de jogo, não enfeite:
 // desenha mesmo com renderEffects desligado, como o escudo.
 function drawJollyForceField() {
     if (!jollyFieldActive()) return;
     const centerX = posX + (frameWidth * scale) / 2;
     const centerY = posY + (frameHeight * scale) / 2;
     const frac = jollyCompanion.fieldEnergy / JOLLY_FIELD_MAX_ENERGY;
+    const flashFrac = jollyCompanion.fieldFlash / 10; // 1 logo após o bloqueio -> 0
     const time = (frameNow || 0) * 0.001;
     const radius = JOLLY_FIELD_RADIUS + Math.sin(time * 3) * 3;
     ctx.save();
+    // Preenchimento: transparente no centro (a jogadora fica limpa),
+    // ~0,28 no meio e ~0,35 na borda com energia cheia; some em 0.
     const fill = ctx.createRadialGradient(centerX, centerY, radius * 0.4, centerX, centerY, radius);
     fill.addColorStop(0, 'rgba(180, 80, 255, 0)');
-    fill.addColorStop(0.85, `rgba(150, 60, 255, ${0.05 + 0.08 * frac})`);
-    fill.addColorStop(1, `rgba(190, 100, 255, ${0.10 + 0.15 * frac})`);
+    fill.addColorStop(0.55, `rgba(150, 60, 255, ${0.06 + 0.22 * frac + 0.10 * flashFrac})`);
+    fill.addColorStop(0.85, `rgba(165, 75, 255, ${0.12 + 0.23 * frac + 0.10 * flashFrac})`);
+    fill.addColorStop(1, `rgba(205, 115, 255, ${0.15 + 0.23 * frac + 0.10 * flashFrac})`);
     ctx.fillStyle = fill;
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = `rgba(200, 120, 255, ${0.25 + 0.45 * frac})`;
-    ctx.lineWidth = 2.5;
+    // Halo externo: anel largo e suave por baixo do anel principal —
+    // é o que faz a bolha "sair" do fundo movimentado.
+    ctx.strokeStyle = `rgba(170, 80, 255, ${0.15 + 0.20 * frac})`;
+    ctx.lineWidth = 9;
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
     ctx.stroke();
+    // Anel principal: 3 px, roxo vivo, alfa total com energia cheia,
+    // com brilho (shadowBlur). No flash: até 8 px e brilho dobrado.
+    ctx.shadowColor = 'rgba(180, 80, 255, 0.9)';
+    ctx.shadowBlur = 14 + 14 * flashFrac;
+    ctx.strokeStyle = `rgba(225, 160, 255, ${0.55 + 0.45 * frac})`;
+    ctx.lineWidth = 3 + 5 * flashFrac;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    // Anel de flash: expande ~30 px enquanto o flash decai (~10 quadros).
+    if (jollyCompanion.fieldFlash > 0) {
+        const expand = (10 - jollyCompanion.fieldFlash) * 3;
+        ctx.strokeStyle = `rgba(230, 180, 255, ${0.7 * flashFrac})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius + expand, 0, Math.PI * 2);
+        ctx.stroke();
+    }
     ctx.restore();
 }
 
@@ -3945,6 +3982,7 @@ function applyPlayerDamage(amount) {
             // Campo de força do Jolly desliga no Game Over (rodada 21).
             jollyCompanion.fieldEnergy = 0;
             jollyCompanion.fieldDelay = 0;
+            jollyCompanion.fieldFlash = 0;
             playSound('gameOver', 150, 1000);
         } else {
             startSpecialAnimation('death', 'idle');
@@ -4025,6 +4063,7 @@ function checkCollisions() {
                     bullets.splice(i, 1);
                     jollyCompanion.fieldEnergy = Math.max(0, jollyCompanion.fieldEnergy - JOLLY_FIELD_BLOCK_COST);
                     jollyCompanion.fieldDelay = JOLLY_FIELD_RECHARGE_DELAY;
+                    jollyCompanion.fieldFlash = 10; // rodada 22: anel pisca ~10 quadros
                     continue;
                 }
             }
