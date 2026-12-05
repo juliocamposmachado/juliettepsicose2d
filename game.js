@@ -680,7 +680,7 @@ const JOLLY_FIELD_MAX_ENERGY = 100;
 const JOLLY_FIELD_BLOCK_COST = 34; // 3 balas para esvaziar (100 / 34)
 const JOLLY_FIELD_RECHARGE_DELAY = 90; // ~1,5 s sem energia após o último bloqueio
 const JOLLY_FIELD_RECHARGE_RATE = 20 / 60; // +20/s depois do atraso
-let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0, fieldFlash: 0, fireCooldown: 0, genieTimer: 0, genieRise: 0, peekTimer: 480, sinkFxDone: true };
+let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0, fieldFlash: 0, fireCooldown: 0, genieTimer: 0, genieRise: 0, peekTimer: 480, sinkFxDone: true, neonSurge: 0 };
 
 // === JOLLY GÊNIO DO FURACÃO (rodadas 25–26) ===
 // Rodada 26: o furacão e o Jolly foram SEPARADOS. O corpo dele agora é
@@ -699,24 +699,31 @@ const GENIE_VISIBLE_FRAMES = 60; // ~1 s visível após cada ação
 const GENIE_PEEK_FRAMES = 90;    // ~1,5 s de espiadinha
 const GENIE_PEEK_MIN = 480;      // ~8 s entre espiadinhas
 const GENIE_PEEK_MAX = 720;      // ~12 s entre espiadinhas
-const JOLLY_VORTEX_COUNT = 18;   // partículas do furacão
+const JOLLY_VORTEX_COUNT = 40;   // partículas do furacão (rodada 28: era 18 — nuvem mais densa)
+const JOLLY_VORTEX_TORNADO_COUNT = 26; // coluna do tornado embaixo (como antes)
+const JOLLY_VORTEX_ORBIT_COUNT = 14;   // orbitando o corpo dele, misturadas com ele
 const JOLLY_VORTEX_TOP = -4;     // topo da coluna (px a partir do centro do companheiro)
 const JOLLY_VORTEX_BOTTOM = 45;  // base da coluna (mesma região do vórtice desenhado: y 135..244 no quadro)
 const JOLLY_VORTEX_RADIUS_TOP = 14;    // tornado: estreito em cima...
 const JOLLY_VORTEX_RADIUS_BOTTOM = 38; // ...largo embaixo
-const JOLLY_VORTEX_COLORS = ['#cc66ff', '#e0a0ff', '#66aaff', '#ffffff'];
+const JOLLY_VORTEX_COLORS = ['#cc66ff', '#e0a0ff', '#66aaff', '#00e5ff', '#ff66cc', '#ffffff']; // roxo, lilás, azul, ciano, rosa, branco
+const JOLLY_NEON_SURGE_DECAY = 0.03; // surto do neon decai ~1 s após surgir/bloquear
 const jollyVortexParticles = []; // array próprio — o `particles` global tem amortecimento e teto de 220, o que quebraria o giro exato
 
 function jollyGenieArtReady() {
     return jollyGenieFrames.some(img => img && img.complete && img.naturalWidth > 0);
 }
 
-// (Re)semeia o furacão: partículas espalhadas pela coluna, cada uma com
-// ângulo, velocidade de giro e de subida próprios.
+// (Re)semeia o furacão: dois grupos (rodada 28). O tornado de sempre
+// (26 partículas na coluna, girando e subindo) + 14 órbitas ao redor do
+// corpo dele (elipse em volta do tronco/cabeça, metade por trás e metade
+// por cima dele — misturadas com ele). As órbitas não reciclam: giram
+// para sempre, com velocidades e sentidos variados (tempestade).
 function initJollyVortex() {
     jollyVortexParticles.length = 0;
-    for (let i = 0; i < JOLLY_VORTEX_COUNT; i++) {
+    for (let i = 0; i < JOLLY_VORTEX_TORNADO_COUNT; i++) {
         jollyVortexParticles.push({
+            kind: 'tornado',
             a: Math.random() * Math.PI * 2,
             y: JOLLY_VORTEX_TOP + Math.random() * (JOLLY_VORTEX_BOTTOM - JOLLY_VORTEX_TOP),
             spin: 0.10 + Math.random() * 0.10,
@@ -725,15 +732,31 @@ function initJollyVortex() {
             color: JOLLY_VORTEX_COLORS[i % JOLLY_VORTEX_COLORS.length]
         });
     }
+    for (let i = 0; i < JOLLY_VORTEX_ORBIT_COUNT; i++) {
+        jollyVortexParticles.push({
+            kind: 'orbit',
+            a: Math.random() * Math.PI * 2,
+            spin: (0.06 + Math.random() * 0.08) * (Math.random() < 0.5 ? -1 : 1),
+            rx: 40 + Math.random() * 18,   // elipse ao redor do corpo
+            ry: 22 + Math.random() * 12,
+            cyOff: -34 + (Math.random() - 0.5) * 10, // centro do corpo (y-64..y-4)
+            size: 1.5 + Math.random() * 1.5,
+            color: JOLLY_VORTEX_COLORS[(i + 2) % JOLLY_VORTEX_COLORS.length],
+            depth: i % 2 === 0 ? 'back' : 'front', // metade por trás, metade por cima dele
+            wob: Math.random() * Math.PI * 2
+        });
+    }
 }
 initJollyVortex();
 
 // Gira e sobe as partículas do furacão; ao chegar no topo, a partícula
-// volta para a base com um ângulo novo — o tornado nunca acaba. Roda no
-// update do companheiro, então congela na pausa junto com o resto.
+// do tornado volta para a base com um ângulo novo — o tornado nunca
+// acaba. As órbitas só giram (sem reciclar). Roda no update do
+// companheiro, então congela na pausa junto com o resto.
 function updateJollyVortex() {
     for (const p of jollyVortexParticles) {
         p.a += p.spin;
+        if (p.kind === 'orbit') continue;
         p.y -= p.rise;
         if (p.y < JOLLY_VORTEX_TOP) {
             p.y = JOLLY_VORTEX_BOTTOM;
@@ -742,13 +765,26 @@ function updateJollyVortex() {
     }
 }
 
-// Desenha o furacão (por baixo do Jolly — é chamado antes do sprite):
-// cada partícula orbita o centro do companheiro com raio que afunila
-// de baixo para cima (tornado). Sem cobrir o Jolly: a coluna fica da
-// borda do vórtice para baixo, e o sprite é desenhado por cima.
-function drawJollyVortex(cx, cy) {
+// Desenha o furacão em duas camadas (rodada 28): `layer` 'back' = tornado
+// + órbitas de trás (antes do sprite); 'front' = órbitas da frente
+// (depois do sprite, por cima dele, com alfa menor para não esconder o
+// rosto). As órbitas somem junto com o gênio (alfa ∝ rise): escondido,
+// só o tornado aparece. Sem cobrir o Jolly: o tornado fica da borda do
+// vórtice para baixo e é desenhado por baixo do sprite.
+function drawJollyVortex(cx, cy, layer, rise) {
+    const fade = (rise === undefined ? 1 : rise);
     ctx.save();
     for (const p of jollyVortexParticles) {
+        if (p.kind === 'orbit') {
+            if ((layer === 'front') !== (p.depth === 'front')) continue;
+            ctx.globalAlpha = (0.55 + 0.35 * Math.sin(p.a * 3)) * fade * (layer === 'front' ? 0.8 : 1);
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(cx + Math.cos(p.a) * p.rx, cy + p.cyOff + Math.sin(p.a) * p.ry + Math.sin(p.a * 2 + p.wob) * 2, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            continue;
+        }
+        if (layer !== 'back') continue; // tornado só na camada de trás
         const t = (JOLLY_VORTEX_BOTTOM - p.y) / (JOLLY_VORTEX_BOTTOM - JOLLY_VORTEX_TOP);
         const r = JOLLY_VORTEX_RADIUS_BOTTOM + (JOLLY_VORTEX_RADIUS_TOP - JOLLY_VORTEX_RADIUS_BOTTOM) * t;
         ctx.globalAlpha = 0.6 + 0.3 * Math.sin(p.a * 3);
@@ -798,6 +834,7 @@ function jollyGenieAppear(frames) {
     const duration = frames || GENIE_VISIBLE_FRAMES;
     if (jollyCompanion.genieTimer <= 0) {
         jollyGenieAppearBurst();
+        jollyCompanion.neonSurge = 1; // rodada 28: o neon dispara junto com a explosão
         jollyCompanion.sinkFxDone = false;
     }
     jollyCompanion.genieTimer = duration;
@@ -3694,6 +3731,7 @@ function resetJollyCompanion() {
     jollyCompanion.genieTimer = 0;
     jollyCompanion.genieRise = 0;
     jollyCompanion.sinkFxDone = true;
+    jollyCompanion.neonSurge = 0; // rodada 28: neon apagado no (re)começo
     jollyCompanion.peekTimer = GENIE_PEEK_MIN + Math.floor(Math.random() * (GENIE_PEEK_MAX - GENIE_PEEK_MIN));
     initJollyVortex(); // furacão cheio de novo
 }
@@ -3742,14 +3780,21 @@ function updateJollyCompanion() {
     const riseTarget = jollyCompanion.genieTimer > 0 ? 1 : 0;
     jollyCompanion.genieRise += (riseTarget - jollyCompanion.genieRise) * 0.15;
     if (Math.abs(jollyCompanion.genieRise - riseTarget) < 0.01) jollyCompanion.genieRise = riseTarget;
+    // Neon (rodada 28): o surto decai devagar (~1 s); congela na pausa
+    // junto com o resto, pois o update não roda quando pausado.
+    if (jollyCompanion.neonSurge > 0) jollyCompanion.neonSurge = Math.max(0, jollyCompanion.neonSurge - JOLLY_NEON_SURGE_DECAY);
 }
 
-// Desenha o companheiro GÊNIO DO FURACÃO (rodadas 25–26) — furacão e
-// Jolly separados: o furacão é um tornado de partículas (sempre por
-// baixo do Jolly, sem cobri-lo) e o Jolly é a parte de cima do quadro
+// Desenha o companheiro GÊNIO DO FURACÃO (rodadas 25–26, neon na 28) —
+// furacão e Jolly separados: o furacão é um tornado de partículas (sempre
+// por baixo do Jolly, sem cobri-lo) e o Jolly é a parte de cima do quadro
 // do gênio, SÓLIDO (alfa 1), com um "pop" de escala ao surgir. O
 // redemoinho fica girando ao lado da jogadora o tempo todo; o gênio
-// surge dele quando age e afunda de volta depois. Balanço senoidal e
+// surge dele quando age e afunda de volta depois. Rodada 28: efeito NEON
+// ao redor do corpo dele (halo elíptico roxo→ciano pulsando, mais forte
+// quando ele surge ou o campo bloqueia uma bala) e o furacão ficou mais
+// denso (~40 partículas), com parte delas orbitando o corpo dele e se
+// misturando com ele — metade por cima do sprite. Balanço senoidal e
 // espelhado com o olhar da jogadora. Se a arte do gênio ainda não
 // carregou, usa os quadros voadores (reserva) com o quadro inteiro.
 // Sem colisão, dano ou filtro de cor — só o brilho roxo suave da aura.
@@ -3761,10 +3806,13 @@ function drawJollyCompanion() {
     const scale = JOLLY_COMPANION_SCALE;
     const bob = Math.sin((frameNow || 0) * 0.0022) * 6;
     const drawY = jollyCompanion.y - JOLLY_CONTENT_CENTER_Y * scale + bob;
-    // Furacão de partículas (rodada 26) por baixo do Jolly — o vórtice
-    // desenhado do quadro do gênio não é mais usado ao vivo.
-    drawJollyVortex(jollyCompanion.x, jollyCompanion.y + bob);
     const rise = useGenie ? jollyCompanion.genieRise : 1;
+    // Neon (rodada 28): surto ao surgir (neonSurge) + clarão ao bloquear
+    // (fieldFlash decai 10→0) — o halo fica mais forte nos dois momentos.
+    const neonSurge = Math.max(jollyCompanion.neonSurge, jollyCompanion.fieldFlash / 10);
+    // Furacão de partículas (rodadas 26/28) por baixo do Jolly — o vórtice
+    // desenhado do quadro do gênio não é mais usado ao vivo.
+    drawJollyVortex(jollyCompanion.x, jollyCompanion.y + bob, 'back', rise);
     if (rise <= 0.03) return; // escondido: só o furacão aparece
     const frames = useGenie ? jollyGenieFrames : jollyCompanionFrames;
     const img = frames[jollyCompanion.frame];
@@ -3783,11 +3831,12 @@ function drawJollyCompanion() {
     const destY = anchorY - destH;
     // O brilho da aura ainda segue a energia do campo (rodada 21):
     // sem energia, sem brilho — sinal visual de "recarregando". O
-    // sprite em si é opaco (alfa 1), sem fantasma.
+    // sprite em si é opaco (alfa 1), sem fantasma. O neon soma um brilho
+    // extra quando ele surge ou o campo bloqueia (rodada 28).
     const fieldFrac = jollyCompanion.fieldEnergy / JOLLY_FIELD_MAX_ENERGY;
     ctx.save();
     ctx.shadowColor = 'rgba(180, 80, 255, 0.8)';
-    ctx.shadowBlur = 16 * fieldFrac;
+    ctx.shadowBlur = 16 * fieldFrac + 14 * neonSurge;
     ctx.globalAlpha = 1;
     if (!facingRight) {
         ctx.translate(jollyCompanion.x, 0);
@@ -3797,6 +3846,34 @@ function drawJollyCompanion() {
         ctx.drawImage(img, 0, 0, 256, srcH, destX, destY, destW, destH);
     }
     ctx.restore();
+    // Neon ao redor do corpo (rodada 28): halo elíptico roxo→ciano
+    // pulsando em volta da silhueta — luz EM VOLTA, não por cima: o anel
+    // é mais largo que o corpo (rx ≈ 0,62×destW, contra ~0,33×destW de
+    // metade do corpo), então não cruza o rosto nem os detalhes. Fica
+    // mais forte no surto (surgir/bloqueio).
+    const pulse = 0.5 + 0.5 * Math.sin((frameNow || 0) * 0.004);
+    const haloCX = jollyCompanion.x;
+    const haloCY = destY + destH * 0.45;
+    const haloRX = destW * 0.62 + 4;
+    const haloRY = destH * 0.58 + 4;
+    const haloGrad = ctx.createLinearGradient(haloCX - haloRX, haloCY, haloCX + haloRX, haloCY);
+    haloGrad.addColorStop(0, '#cc66ff');
+    haloGrad.addColorStop(0.5, '#e0a0ff');
+    haloGrad.addColorStop(1, '#00e5ff');
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, 0.45 + 0.30 * pulse + 0.25 * neonSurge);
+    ctx.strokeStyle = haloGrad;
+    ctx.lineWidth = 2.5 + 1.5 * neonSurge;
+    ctx.shadowColor = '#b050ff';
+    ctx.shadowBlur = 14 + 10 * pulse + 16 * neonSurge;
+    ctx.beginPath();
+    ctx.ellipse(haloCX, haloCY, haloRX, haloRY, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    // Órbitas da frente (rodada 28): partículas que passam POR CIMA do
+    // corpo dele, misturadas com ele — desenhadas por último, com alfa
+    // menor para não esconder o rosto.
+    drawJollyVortex(jollyCompanion.x, jollyCompanion.y + bob, 'front', rise);
 }
 
 // === CAMPO DE FORÇA DO JOLLY (rodada 21) ===
