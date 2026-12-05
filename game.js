@@ -275,12 +275,12 @@ playerImages.arma_disparando_90_graus.src = 'assets/03 arma para cima disparando
 
 // Carregar os oito quadros da nova animação de ataque
 playerImages.attackFrames.forEach((image, index) => {
-    image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png`;
+    image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png?v=13`;
 });
 
 // Carregar os 64 quadros da animação de disparo (8 direções x 8 quadros).
 playerImages.shootFrames.forEach((image, index) => {
-    image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png`;
+    image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png?v=13`;
 });
 
 // Carregar as seis animações exportadas pelo SpriteForge Studio.
@@ -294,15 +294,16 @@ for (const [folder, frames] of Object.entries({
     death: playerImages.deathFrames
 })) {
     frames.forEach((image, index) => {
-        image.src = `assets/${folder}/frames/frame_${String(index).padStart(3, '0')}.png`;
+        image.src = `assets/${folder}/frames/frame_${String(index).padStart(3, '0')}.png?v=13`;
     });
 }
 
 // Imagens de fundo: uma por fase (Golden Axe, pixel art 16-bit), carregadas
 // a partir do campo `bg` de cada área em CONTRA_STAGES.
+// `?v=13` (rodada 13): cache-busting para o navegador nunca servir imagem velha.
 const stageBackgroundImgs = CONTRA_STAGES.map(stage => {
     const img = new Image();
-    img.src = stage.bg;
+    img.src = stage.bg + '?v=13';
     return img;
 });
 
@@ -1816,12 +1817,12 @@ const enemyAnimationFrames = {
 // recorte é ~127 em todas as animações, então o personagem não balança de
 // um lado para o outro ao trocar de quadro.
 const ENEMY_SPRITE_CROP = {
-    idle: { x: 69, y: 20, w: 117, h: 224 },
-    walk: { x: 57, y: 20, w: 141, h: 224 },
+    idle: { x: 80, y: 20, w: 95, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 80..174, y 20..243; centro ~127)
+    walk: { x: 89, y: 20, w: 77, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 89..165, y 20..243; centro ~127)
     run: { x: 51, y: 20, w: 152, h: 223 }, // re-medido na rodada 11 para os frames novos (união dos 8: x 51..202, y 20..242; centro ~127, igual aos demais)
-    jump: { x: 39, y: 20, w: 177, h: 224 },
-    hit: { x: 35, y: 20, w: 186, h: 224 },
-    death: { x: 18, y: 36, w: 220, h: 208 }
+    jump: { x: 67, y: 26, w: 122, h: 218 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 67..188, y 26..243; centro ~127; bottom-align: todos os quadros com o pé em y=243, como no layout antigo)
+    hit: { x: 65, y: 20, w: 126, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 65..190, y 20..243; centro ~127)
+    death: { x: 70, y: 20, w: 116, h: 224 } // re-medido na rodada 13 para os frames novos (união dos 8: x 70..185, y 20..243; centro ~127)
 };
 
 function updateEnemyAnimationState(enemy) {
