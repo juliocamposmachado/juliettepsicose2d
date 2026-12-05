@@ -275,12 +275,12 @@ playerImages.arma_disparando_90_graus.src = 'assets/03 arma para cima disparando
 
 // Carregar os oito quadros da nova animação de ataque
 playerImages.attackFrames.forEach((image, index) => {
-    image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png?v=13`;
+    image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png?v=14`;
 });
 
 // Carregar os 64 quadros da animação de disparo (8 direções x 8 quadros).
 playerImages.shootFrames.forEach((image, index) => {
-    image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png?v=13`;
+    image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png?v=14`;
 });
 
 // Carregar as seis animações exportadas pelo SpriteForge Studio.
@@ -294,16 +294,16 @@ for (const [folder, frames] of Object.entries({
     death: playerImages.deathFrames
 })) {
     frames.forEach((image, index) => {
-        image.src = `assets/${folder}/frames/frame_${String(index).padStart(3, '0')}.png?v=13`;
+        image.src = `assets/${folder}/frames/frame_${String(index).padStart(3, '0')}.png?v=14`;
     });
 }
 
 // Imagens de fundo: uma por fase (Golden Axe, pixel art 16-bit), carregadas
 // a partir do campo `bg` de cada área em CONTRA_STAGES.
-// `?v=13` (rodada 13): cache-busting para o navegador nunca servir imagem velha.
+// `?v=14` (rodada 14): cache-busting para o navegador nunca servir imagem velha.
 const stageBackgroundImgs = CONTRA_STAGES.map(stage => {
     const img = new Image();
-    img.src = stage.bg + '?v=13';
+    img.src = stage.bg + '?v=14';
     return img;
 });
 
@@ -1818,11 +1818,32 @@ const enemyAnimationFrames = {
 // um lado para o outro ao trocar de quadro.
 const ENEMY_SPRITE_CROP = {
     idle: { x: 80, y: 20, w: 95, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 80..174, y 20..243; centro ~127)
-    walk: { x: 89, y: 20, w: 77, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 89..165, y 20..243; centro ~127)
+    walk: { x: 62, y: 20, w: 132, h: 224 }, // re-medido na rodada 14 para os frames novos v2 (união dos 8: x 62..193, y 20..243; centro ~127,5; os frames v1 tinham só 77 px de largura — perfil fino demais)
     run: { x: 51, y: 20, w: 152, h: 223 }, // re-medido na rodada 11 para os frames novos (união dos 8: x 51..202, y 20..242; centro ~127, igual aos demais)
     jump: { x: 67, y: 26, w: 122, h: 218 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 67..188, y 26..243; centro ~127; bottom-align: todos os quadros com o pé em y=243, como no layout antigo)
     hit: { x: 65, y: 20, w: 126, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 65..190, y 20..243; centro ~127)
-    death: { x: 70, y: 20, w: 116, h: 224 } // re-medido na rodada 13 para os frames novos (união dos 8: x 70..185, y 20..243; centro ~127)
+    death: { x: 70, y: 20, w: 116, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 70..185, y 20..243; centro ~127)
+    // Tiro (rodada 14): a união dos 64 quadros de Shoot (x 3..252, y 7..249).
+    // O recorte por direção existe porque as uniões variam muito — o raio
+    // aponta para lados diferentes e infla a largura do quadro (cima: 108 px;
+    // cima-direita: 250 px). O centro é ~127,5 em todos os blocos, então a
+    // personagem não balança ao trocar de direção; o raio fica dentro do
+    // recorte e não é cortado. Inimigos nunca entram em estado 'shoot'
+    // (updateEnemyAnimationState só produz idle/walk/run/jump/hit/death),
+    // mas a entrada deixa o fallback correto se algum dia entrarem.
+    // Blocos: 0=cima, 1=cima-direita, 2=direita, 3=baixo-direita, 4=baixo,
+    // 5=baixo-esquerda, 6=esquerda, 7=cima-esquerda.
+    shoot: { x: 3, y: 7, w: 250, h: 243 },
+    shoot_up: { x: 74, y: 8, w: 108, h: 242 },
+    shoot_up_right: { x: 3, y: 12, w: 250, h: 238 },
+    shoot_right: { x: 45, y: 12, w: 166, h: 238 },
+    shoot_down_right: { x: 57, y: 8, w: 142, h: 242 },
+    shoot_down: { x: 69, y: 8, w: 117, h: 242 },
+    shoot_down_left: { x: 59, y: 8, w: 137, h: 242 },
+    shoot_left: { x: 53, y: 8, w: 150, h: 242 },
+    shoot_up_left: { x: 55, y: 7, w: 146, h: 243 },
+    // Sequência de ataque frontal (cópia do bloco da direita).
+    attack: { x: 45, y: 12, w: 166, h: 238 }
 };
 
 function updateEnemyAnimationState(enemy) {
@@ -3225,6 +3246,22 @@ function getSpecialSpriteLayout(animName) {
     return { drawX: centerX - visibleCenterX, drawY: posY + collisionHeight - metric.footY * spriteScale, drawSize };
 }
 
+// Recorte visível da animação atual da jogadora (mesma tabela dos inimigos,
+// rodada 14). Para 'shoot', o recorte depende da direção do tiro
+// (bloco = shootFrameStart / 8; ordem: cima, cima-direita, direita,
+// baixo-direita, baixo, baixo-esquerda, esquerda, cima-esquerda).
+// Devolve null quando a animação não tem recorte medido — nesse caso o
+// desenho usa o quadro inteiro, como antes.
+function getPlayerSpriteCrop() {
+    if (currentAnim === 'shoot') {
+        const dirCrops = ['shoot_up', 'shoot_up_right', 'shoot_right', 'shoot_down_right', 'shoot_down', 'shoot_down_left', 'shoot_left', 'shoot_up_left'];
+        const block = Math.floor(shootFrameStart / 8) % 8;
+        return ENEMY_SPRITE_CROP[dirCrops[block]] || ENEMY_SPRITE_CROP.shoot;
+    }
+    if (currentAnim === 'weapon_attack_sequence') return ENEMY_SPRITE_CROP.attack;
+    return ENEMY_SPRITE_CROP[currentAnim] || null;
+}
+
 function drawPlayer() {
     const anim = animations[currentAnim];
     if (!anim) return;
@@ -3239,12 +3276,29 @@ function drawPlayer() {
             : actionFrameIndex;
         const image = anim.frames[frameOffset + frameIndexInGroup];
         if (image?.complete && image.naturalWidth > 0) {
-            // Todos os sprites ficam com 224 px de altura visível e os pés
-            // na mesma linha. Isso corrige o Shoot (155x158) sem distorção.
+            // Rodada 14: desenha o RECORTE visível da animação, não o quadro
+            // inteiro (256×256). Antes, o quadro inteiro virava uma caixa
+            // fixa de 110×110 e o conteúdo real variava de 77 px (walk) a
+            // 250 px (tiro na diagonal) — a personagem dobrava de largura
+            // ao trocar de animação e parecia um poste ao andar ("fininha").
+            // Agora a largura desenhada é proporcional ao recorte real, os
+            // pés ancoram no chão e o conteúdo centra na caixa de colisão,
+            // igual ao desenho dos inimigos/chefona. O raio de energia fica
+            // dentro do recorte (união por direção) e não é cortado.
+            const crop = getPlayerSpriteCrop();
             const targetVisibleHeight = PLAYER_RENDER_CONFIG.visual.targetVisibleHeight;
-            const ratio = image.naturalWidth / image.naturalHeight;
-            const drawW = targetVisibleHeight * ratio;
-            const drawH = targetVisibleHeight;
+            const refSize = PLAYER_RENDER_CONFIG.visual.referenceFrameSize;
+            let sx = 0, sy = 0, sw = image.naturalWidth, sh = image.naturalHeight;
+            let drawW, drawH;
+            if (crop) {
+                sx = crop.x; sy = crop.y; sw = crop.w; sh = crop.h;
+                const cropScale = targetVisibleHeight / refSize;
+                drawW = sw * cropScale; drawH = sh * cropScale;
+            } else {
+                const ratio = image.naturalWidth / image.naturalHeight;
+                drawW = targetVisibleHeight * ratio;
+                drawH = targetVisibleHeight;
+            }
             const x = centerX - drawW / 2;
             const y = posY + collisionHeight - drawH;
             ctx.save();
@@ -3252,9 +3306,9 @@ function drawPlayer() {
             if (currentAnim !== 'shoot' && !facingRight) {
                 ctx.translate(centerX, 0);
                 ctx.scale(-1, 1);
-                ctx.drawImage(image, -drawW / 2, y, drawW, drawH);
+                ctx.drawImage(image, sx, sy, sw, sh, -drawW / 2, y, drawW, drawH);
             } else {
-                ctx.drawImage(image, x, y, drawW, drawH);
+                ctx.drawImage(image, sx, sy, sw, sh, x, y, drawW, drawH);
             }
             ctx.restore();
         }
@@ -3263,17 +3317,22 @@ function drawPlayer() {
         if (image?.complete && image.naturalWidth > 0) {
             const layout = anim.type === 'sprite' ? getSpecialSpriteLayout(currentAnim) : null;
             const targetVisibleHeight = PLAYER_RENDER_CONFIG.visual.targetVisibleHeight;
-            const w = layout?.drawSize ?? image.naturalWidth * targetVisibleHeight / image.naturalHeight;
-            const h = layout?.drawSize ?? targetVisibleHeight;
+            // Sequência de ataque (rodada 14): usa o recorte medido (attack),
+            // igual ao Shoot da frente — antes desenhava o quadro inteiro.
+            const atkCrop = (anim.type === 'sequence' && currentAnim === 'weapon_attack_sequence') ? ENEMY_SPRITE_CROP.attack : null;
+            const w = layout?.drawSize ?? (atkCrop ? atkCrop.w * targetVisibleHeight / PLAYER_RENDER_CONFIG.visual.referenceFrameSize : image.naturalWidth * targetVisibleHeight / image.naturalHeight);
+            const h = layout?.drawSize ?? (atkCrop ? atkCrop.h * targetVisibleHeight / PLAYER_RENDER_CONFIG.visual.referenceFrameSize : targetVisibleHeight);
             const x = layout?.drawX ?? (centerX - w / 2);
             const y = layout?.drawY ?? (posY + collisionHeight - h);
             ctx.save();
             if (!facingRight) {
                 ctx.translate(centerX, 0);
                 ctx.scale(-1, 1);
-                ctx.drawImage(image, -(x - centerX) - w, y, w, h);
+                if (atkCrop) ctx.drawImage(image, atkCrop.x, atkCrop.y, atkCrop.w, atkCrop.h, -(x - centerX) - w, y, w, h);
+                else ctx.drawImage(image, -(x - centerX) - w, y, w, h);
             } else {
-                ctx.drawImage(image, x, y, w, h);
+                if (atkCrop) ctx.drawImage(image, atkCrop.x, atkCrop.y, atkCrop.w, atkCrop.h, x, y, w, h);
+                else ctx.drawImage(image, x, y, w, h);
             }
             ctx.restore();
         }
