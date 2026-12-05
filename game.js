@@ -389,12 +389,12 @@ playerImages.arma_disparando_90_graus.src = 'assets/03 arma para cima disparando
 
 // Carregar os oito quadros da nova animação de ataque
 playerImages.attackFrames.forEach((image, index) => {
-    image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png?v=14`;
+    image.src = `assets/attack/frames/frame_${String(index).padStart(3, '0')}.png?v=17`;
 });
 
 // Carregar os 64 quadros da animação de disparo (8 direções x 8 quadros).
 playerImages.shootFrames.forEach((image, index) => {
-    image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png?v=14`;
+    image.src = `assets/Shoot/frame_${String(index).padStart(3, '0')}.png?v=17`;
 });
 
 // Carregar as seis animações exportadas pelo SpriteForge Studio.
@@ -408,16 +408,16 @@ for (const [folder, frames] of Object.entries({
     death: playerImages.deathFrames
 })) {
     frames.forEach((image, index) => {
-        image.src = `assets/${folder}/frames/frame_${String(index).padStart(3, '0')}.png?v=14`;
+        image.src = `assets/${folder}/frames/frame_${String(index).padStart(3, '0')}.png?v=17`;
     });
 }
 
 // Imagens de fundo: uma por fase (Golden Axe, pixel art 16-bit), carregadas
 // a partir do campo `bg` de cada área em CONTRA_STAGES.
-// `?v=14` (rodada 14): cache-busting para o navegador nunca servir imagem velha.
+// `?v=17` (rodada 17): cache-busting para o navegador nunca servir imagem velha.
 const stageBackgroundImgs = CONTRA_STAGES.map(stage => {
     const img = new Image();
-    img.src = stage.bg + '?v=14';
+    img.src = stage.bg + '?v=17';
     return img;
 });
 
@@ -1936,7 +1936,7 @@ const enemyAnimationFrames = {
 // recorte é ~127 em todas as animações, então o personagem não balança de
 // um lado para o outro ao trocar de quadro.
 const ENEMY_SPRITE_CROP = {
-    idle: { x: 80, y: 20, w: 95, h: 224 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 80..174, y 20..243; centro ~127)
+    idle: { x: 40, y: 20, w: 176, h: 224 }, // re-medido na rodada 17 para os frames largos (união dos 8: x 40..215, y 20..243; centro ~128)
     walk: { x: 62, y: 20, w: 132, h: 224 }, // re-medido na rodada 14 para os frames novos v2 (união dos 8: x 62..193, y 20..243; centro ~127,5; os frames v1 tinham só 77 px de largura — perfil fino demais)
     run: { x: 51, y: 20, w: 152, h: 223 }, // re-medido na rodada 11 para os frames novos (união dos 8: x 51..202, y 20..242; centro ~127, igual aos demais)
     jump: { x: 67, y: 26, w: 122, h: 218 }, // re-medido na rodada 13 para os frames novos (união dos 8: x 67..188, y 26..243; centro ~127; bottom-align: todos os quadros com o pé em y=243, como no layout antigo)
