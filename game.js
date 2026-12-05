@@ -648,7 +648,17 @@ let playerSpeed = 4;
 // posição alvo (posY só é calculado quando o jogo começa).
 const JOLLY_COMPANION_CROP = { x: 35, y: 43, w: 186, h: 201 }; // união dos 8 quadros
 const JOLLY_COMPANION_HEIGHT = 90; // ~90 px na tela (jogadora: ~110 px)
-let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false };
+
+// === CAMPO DE FORÇA DO JOLLY (rodada 21) ===
+// O companheiro projeta uma bolha roxa ao redor da jogadora que destrói
+// balas inimigas (só balas — contato de inimigos NÃO é bloqueado). A
+// energia vive junto ao estado do companheiro, não como variável solta.
+const JOLLY_FIELD_RADIUS = 95; // raio da bolha a partir do centro dela
+const JOLLY_FIELD_MAX_ENERGY = 100;
+const JOLLY_FIELD_BLOCK_COST = 34; // 3 balas para esvaziar (100 / 34)
+const JOLLY_FIELD_RECHARGE_DELAY = 90; // ~1,5 s sem energia após o último bloqueio
+const JOLLY_FIELD_RECHARGE_RATE = 20 / 60; // +20/s depois do atraso
+let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0 };
 
 function jollyCompanionArtReady() {
     return jollyCompanionFrames.some(img => img && img.complete && img.naturalWidth > 0);
@@ -3512,7 +3522,8 @@ function jollyCompanionTarget() {
     return { x: playerCenterX - dir * 70, y: posY - 45 };
 }
 
-// Cola o companheiro ao lado da jogadora (início, respawn e restart).
+// Cola o companheiro ao lado da jogadora (início, respawn e restart) —
+// e recarrega o campo de força (rodada 21): volta com energia 100.
 function resetJollyCompanion() {
     const target = jollyCompanionTarget();
     jollyCompanion.x = target.x;
@@ -3520,6 +3531,8 @@ function resetJollyCompanion() {
     jollyCompanion.frame = 0;
     jollyCompanion.frameTimer = 0;
     jollyCompanion.placed = true;
+    jollyCompanion.fieldEnergy = JOLLY_FIELD_MAX_ENERGY;
+    jollyCompanion.fieldDelay = 0;
 }
 
 // Segue a jogadora com atraso (lerp 0.06 por quadro): ele "segue", não
@@ -3557,9 +3570,15 @@ function drawJollyCompanion() {
     const bob = Math.sin((frameNow || 0) * 0.0022) * 6;
     const drawX = jollyCompanion.x - drawW / 2;
     const drawY = jollyCompanion.y - drawH / 2 + bob;
+    // Aura mais fraca/apagada quando o campo está caído/recarregando
+    // (rodada 21): a energia do campo dita o brilho do companheiro —
+    // sem energia, sem brilho e meio transparente; com energia cheia,
+    // brilho total. Sinal visual claro de "recarregando".
+    const fieldFrac = jollyCompanion.fieldEnergy / JOLLY_FIELD_MAX_ENERGY;
     ctx.save();
     ctx.shadowColor = 'rgba(180, 80, 255, 0.8)';
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = 16 * fieldFrac;
+    ctx.globalAlpha = 0.6 + 0.4 * fieldFrac;
     if (!facingRight) {
         ctx.translate(jollyCompanion.x, 0);
         ctx.scale(-1, 1);
@@ -3567,6 +3586,58 @@ function drawJollyCompanion() {
     } else {
         ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, drawX, drawY, drawW, drawH);
     }
+    ctx.restore();
+}
+
+// === CAMPO DE FORÇA DO JOLLY (rodada 21) ===
+// Ativo enquanto há energia. O campo é uma camada separada, ANTES do
+// escudo da jogadora: a bala morre na bolha antes de chegar nela.
+function jollyFieldActive() {
+    return !gameState.gameOver && jollyCompanion.fieldEnergy > 0;
+}
+
+// Recarga do campo (roda no fluxo normal do loop — congela na pausa,
+// pois o loop retorna antes quando pausado, e não avança no Game Over).
+// Depois do último bloqueio: ~1,5 s sem energia, depois +20/s até 100.
+function updateJollyForceField() {
+    if (gameState.gameOver) return;
+    if (jollyCompanion.fieldEnergy >= JOLLY_FIELD_MAX_ENERGY) {
+        jollyCompanion.fieldEnergy = JOLLY_FIELD_MAX_ENERGY;
+        return;
+    }
+    if (jollyCompanion.fieldDelay > 0) {
+        jollyCompanion.fieldDelay--;
+        return;
+    }
+    jollyCompanion.fieldEnergy = Math.min(JOLLY_FIELD_MAX_ENERGY, jollyCompanion.fieldEnergy + JOLLY_FIELD_RECHARGE_RATE);
+}
+
+// Bolha translúcida roxa ao redor da jogadora, com anel pulsante sutil.
+// Opacidade proporcional à energia do campo (some quando cai). Desenhada
+// depois da jogadora e do companheiro, antes do HUD — e nunca na tela de
+// Game Over (o campo desliga lá). É informação de jogo, não enfeite:
+// desenha mesmo com renderEffects desligado, como o escudo.
+function drawJollyForceField() {
+    if (!jollyFieldActive()) return;
+    const centerX = posX + (frameWidth * scale) / 2;
+    const centerY = posY + (frameHeight * scale) / 2;
+    const frac = jollyCompanion.fieldEnergy / JOLLY_FIELD_MAX_ENERGY;
+    const time = (frameNow || 0) * 0.001;
+    const radius = JOLLY_FIELD_RADIUS + Math.sin(time * 3) * 3;
+    ctx.save();
+    const fill = ctx.createRadialGradient(centerX, centerY, radius * 0.4, centerX, centerY, radius);
+    fill.addColorStop(0, 'rgba(180, 80, 255, 0)');
+    fill.addColorStop(0.85, `rgba(150, 60, 255, ${0.05 + 0.08 * frac})`);
+    fill.addColorStop(1, `rgba(190, 100, 255, ${0.10 + 0.15 * frac})`);
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(200, 120, 255, ${0.25 + 0.45 * frac})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
 }
 
@@ -3871,6 +3942,9 @@ function applyPlayerDamage(amount) {
         if (gameState.lives <= 0) {
             startSpecialAnimation('death', 'idle');
             gameState.gameOver = true;
+            // Campo de força do Jolly desliga no Game Over (rodada 21).
+            jollyCompanion.fieldEnergy = 0;
+            jollyCompanion.fieldDelay = 0;
             playSound('gameOver', 150, 1000);
         } else {
             startSpecialAnimation('death', 'idle');
@@ -3931,6 +4005,29 @@ function checkCollisions() {
     for (let i = bullets.length - 1; i >= 0; i--) {
         const bullet = bullets[i];
         if (bullet.type === 'enemy' && !invulnerable) {
+            // === CAMPO DE FORÇA DO JOLLY (rodada 21) ===
+            // A bolha intercepta a bala ANTES dela chegar na jogadora:
+            // se o centro da bala está dentro do raio do campo e há
+            // energia, a bala morre na bolha (faíscas roxas + som suave)
+            // e gasta 34 de energia. Só balas são bloqueadas — o dano
+            // por CONTATO de inimigos passa direto (ver abaixo) e o
+            // escudo da jogadora segue intacto como próxima camada.
+            if (jollyFieldActive()) {
+                const playerCenterX = posX + (frameWidth * scale) / 2;
+                const playerCenterY = posY + (frameHeight * scale) / 2;
+                const bulletCenterX = bullet.x + bullet.size / 2;
+                const bulletCenterY = bullet.y + bullet.size / 2;
+                const dx = bulletCenterX - playerCenterX;
+                const dy = bulletCenterY - playerCenterY;
+                if (Math.sqrt(dx * dx + dy * dy) < JOLLY_FIELD_RADIUS + bullet.size / 2) {
+                    createMuseImpactBurst(bulletCenterX, bulletCenterY);
+                    playSound('enemyHit', 1200, 60);
+                    bullets.splice(i, 1);
+                    jollyCompanion.fieldEnergy = Math.max(0, jollyCompanion.fieldEnergy - JOLLY_FIELD_BLOCK_COST);
+                    jollyCompanion.fieldDelay = JOLLY_FIELD_RECHARGE_DELAY;
+                    continue;
+                }
+            }
             if (bullet.x < playerRect.x + playerRect.width &&
                 bullet.x + bullet.size > playerRect.x &&
                 bullet.y < playerRect.y + playerRect.height &&
@@ -6239,6 +6336,10 @@ function gameLoop(currentTime) {
     // Jolly voador (rodada 20): segue a jogadora; congela junto na pausa,
     // pois o loop retorna antes de chegar aqui quando pausado.
     updateJollyCompanion();
+
+    // Campo de força do Jolly (rodada 21): recarga por quadro; congela
+    // na pausa pelo mesmo motivo (o loop retorna antes quando pausado).
+    updateJollyForceField();
     
     // Atualiza elementos do jogo
     updateBullets();
@@ -6327,6 +6428,10 @@ function gameLoop(currentTime) {
 
     // Jolly voador (rodada 20): logo após a jogadora, antes do HUD.
     drawJollyCompanion();
+
+    // Campo de força do Jolly (rodada 21): bolha roxa ao redor da
+    // jogadora, depois dela e do companheiro, antes do HUD.
+    drawJollyForceField();
 
     // Raios da jogadora (rodada 10): desenhados DEPOIS dela, por cima dela
     // e dos inimigos — antes ficavam por baixo do sprite e o tiro aparecia
