@@ -443,6 +443,15 @@ museBossFrames.idle.src = 'assets/muse-boss-idle.png';
 museBossFrames.attack.src = 'assets/muse-boss-attack.png';
 museBossFrames.hurt.src = 'assets/muse-boss-hurt.png';
 
+// Jolly voador — companheiro da jogadora (rodada 20): 8 quadros RGBA
+// 256×256 com aura roxa. Carregado FORA de requiredGameImages: se os
+// arquivos falharem, o companheiro simplesmente não aparece (a guarda em
+// drawJollyCompanion impede qualquer erro) e o jogo começa normalmente.
+const jollyCompanionFrames = Array.from({ length: 8 }, () => new Image());
+jollyCompanionFrames.forEach((image, index) => {
+    image.src = `assets/jolly-fly/frames/frame_${String(index).padStart(3, '0')}.png`;
+});
+
 // Cache dos frames do Muse já mascarados (canvas 256×256 com feather).
 const museBossMaskedCache = {};
 const MUSE_MASK_SIZE = 256;
@@ -631,6 +640,19 @@ let moving = false;
 let attacking = false;
 let facingRight = true;
 let playerSpeed = 4;
+
+// === JOLLY VOADOR — COMPANHEIRO (rodada 20) ===
+// Estado do companheiro: x/y são o CENTRO do sprite na tela. Ele voa ao
+// lado da jogadora (atrás e acima), sem colisão, dano ou tiro — só segue,
+// balança e espelha o olhar dela. `placed` faz o primeiro update colar a
+// posição alvo (posY só é calculado quando o jogo começa).
+const JOLLY_COMPANION_CROP = { x: 35, y: 43, w: 186, h: 201 }; // união dos 8 quadros
+const JOLLY_COMPANION_HEIGHT = 90; // ~90 px na tela (jogadora: ~110 px)
+let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false };
+
+function jollyCompanionArtReady() {
+    return jollyCompanionFrames.some(img => img && img.complete && img.naturalWidth > 0);
+}
 let playerHealth = 100;
 let canShoot = true;
 let shootCooldown = 0;
@@ -3480,6 +3502,74 @@ function drawPlayer() {
     if (shootingUp) drawShootingUpEffect();
 }
 
+// === JOLLY VOADOR — COMPANHEIRO (rodada 20) ===
+// Alvo: atrás e acima da jogadora — 70 px atrás do centro dela (no lado
+// oposto ao olhar) e o centro ~45 px acima do topo da caixa de colisão
+// (a jogadora tem ~110 px de altura visual; o Jolly, ~90 px).
+function jollyCompanionTarget() {
+    const playerCenterX = posX + (frameWidth * scale) / 2;
+    const dir = facingRight ? 1 : -1;
+    return { x: playerCenterX - dir * 70, y: posY - 45 };
+}
+
+// Cola o companheiro ao lado da jogadora (início, respawn e restart).
+function resetJollyCompanion() {
+    const target = jollyCompanionTarget();
+    jollyCompanion.x = target.x;
+    jollyCompanion.y = target.y;
+    jollyCompanion.frame = 0;
+    jollyCompanion.frameTimer = 0;
+    jollyCompanion.placed = true;
+}
+
+// Segue a jogadora com atraso (lerp 0.06 por quadro): ele "segue", não
+// gruda. Roda no fluxo normal do loop — a pausa retorna antes e o
+// congela junto, como todo o resto.
+function updateJollyCompanion() {
+    if (!jollyCompanion.placed) { resetJollyCompanion(); return; }
+    const target = jollyCompanionTarget();
+    jollyCompanion.x += (target.x - jollyCompanion.x) * 0.06;
+    jollyCompanion.y += (target.y - jollyCompanion.y) * 0.06;
+    // Mantém na tela (a jogadora pode encostar na borda esquerda).
+    const drawW = JOLLY_COMPANION_CROP.w * (JOLLY_COMPANION_HEIGHT / JOLLY_COMPANION_CROP.h);
+    const halfW = drawW / 2, halfH = JOLLY_COMPANION_HEIGHT / 2;
+    jollyCompanion.x = Math.max(halfW, Math.min(CANVAS_WIDTH - halfW, jollyCompanion.x));
+    jollyCompanion.y = Math.max(halfH, Math.min(CANVAS_HEIGHT - halfH, jollyCompanion.y));
+    // Troca de quadro a cada ~8 ticks, em loop.
+    jollyCompanion.frameTimer++;
+    if (jollyCompanion.frameTimer >= 8) {
+        jollyCompanion.frameTimer = 0;
+        jollyCompanion.frame = (jollyCompanion.frame + 1) % jollyCompanionFrames.length;
+    }
+}
+
+// Desenha o companheiro com o recorte medido (sem cortar a arte), ~90 px
+// de altura, balanço senoidal e espelhado com o olhar da jogadora. Sem
+// colisão, dano, tiro ou filtro de cor — só o brilho roxo suave da aura.
+// Se nenhum quadro carregou, não desenha nada (o jogo segue normal).
+function drawJollyCompanion() {
+    if (!jollyCompanion.placed) resetJollyCompanion();
+    const img = jollyCompanionFrames[jollyCompanion.frame];
+    if (!img || !img.complete || img.naturalWidth === 0) return;
+    const crop = JOLLY_COMPANION_CROP;
+    const drawH = JOLLY_COMPANION_HEIGHT;
+    const drawW = crop.w * (drawH / crop.h);
+    const bob = Math.sin((frameNow || 0) * 0.0022) * 6;
+    const drawX = jollyCompanion.x - drawW / 2;
+    const drawY = jollyCompanion.y - drawH / 2 + bob;
+    ctx.save();
+    ctx.shadowColor = 'rgba(180, 80, 255, 0.8)';
+    ctx.shadowBlur = 16;
+    if (!facingRight) {
+        ctx.translate(jollyCompanion.x, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, -drawW / 2, drawY, drawW, drawH);
+    } else {
+        ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, drawX, drawY, drawW, drawH);
+    }
+    ctx.restore();
+}
+
 // Efeito visual da corrente
 function drawChainEffect() {
     const centerX = posX + (frameWidth * scale) / 2;
@@ -3790,6 +3880,7 @@ function applyPlayerDamage(amount) {
             // Renasce no início da tela, com proteção breve.
             posX = 100;
             velocityY = 0;
+            resetJollyCompanion(); // volta para ao lado dela
             showBanner('VOCÊ MORREU!', 'Você perdeu uma vida — cuidado, eles continuam vindo!');
         }
     }
@@ -6085,6 +6176,9 @@ function gameLoop(currentTime) {
         ctx.fillText(`Tempo de jogo: ${Math.floor(gameState.timeInGame / 60)}m ${gameState.timeInGame % 60}s`, CANVAS_WIDTH/2, CANVAS_HEIGHT/2 + 110);
         ctx.fillText(`Inimigos derrotados: ${gameState.enemiesDefeated}`, CANVAS_WIDTH/2, CANVAS_HEIGHT/2 + 140);
         ctx.fillText('Pressione R para jogar novamente', CANVAS_WIDTH/2, CANVAS_HEIGHT/2 + 170);
+        // Jolly voador (rodada 20): continua flutuando parado perto dela na
+        // tela de Game Over — desenhado, sem update.
+        drawJollyCompanion();
         return;
     }
     if (gameState.paused) {
@@ -6141,6 +6235,10 @@ function gameLoop(currentTime) {
     
     // Atualiza física do jogador
     updatePlayerPhysics();
+
+    // Jolly voador (rodada 20): segue a jogadora; congela junto na pausa,
+    // pois o loop retorna antes de chegar aqui quando pausado.
+    updateJollyCompanion();
     
     // Atualiza elementos do jogo
     updateBullets();
@@ -6227,6 +6325,9 @@ function gameLoop(currentTime) {
         drawPlayer();
     }
 
+    // Jolly voador (rodada 20): logo após a jogadora, antes do HUD.
+    drawJollyCompanion();
+
     // Raios da jogadora (rodada 10): desenhados DEPOIS dela, por cima dela
     // e dos inimigos — antes ficavam por baixo do sprite e o tiro aparecia
     // atrás dela. As balas inimigas já foram desenhadas antes (drawBullets()).
@@ -6311,6 +6412,7 @@ function restartGame() {
     moving = false;
     attacking = false;
     facingRight = true;
+    resetJollyCompanion(); // volta para ao lado dela
     playerHealth = 100;
     shootCooldown = 0;
     weaponType = 'normal';
