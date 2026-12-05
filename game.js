@@ -646,8 +646,19 @@ let playerSpeed = 4;
 // lado da jogadora (atrás e acima), sem colisão, dano ou tiro — só segue,
 // balança e espelha o olhar dela. `placed` faz o primeiro update colar a
 // posição alvo (posY só é calculado quando o jogo começa).
-const JOLLY_COMPANION_CROP = { x: 35, y: 43, w: 186, h: 201 }; // união dos 8 quadros
+const JOLLY_COMPANION_CROP = { x: 35, y: 43, w: 186, h: 201 }; // união dos 8 quadros (referência — ver abaixo)
 const JOLLY_COMPANION_HEIGHT = 90; // ~90 px na tela (jogadora: ~110 px)
+
+// Rodada 23: IMAGEM INTEIRA do companheiro — os 8 quadros 256×256 têm o
+// conteúdo centrado em x≈128 e os pés em y=244 em todos os quadros (união
+// medida: 35,43,186,201; centro do conteúdo 127,5,143), então o quadro
+// inteiro num retângulo fixo não treme nem corta. A escala vem da altura
+// da união (201 px → 90 px na tela, como antes); o centro do conteúdo é
+// ancorado no centro do companheiro, então o conteúdo ocupa exatamente o
+// mesmo lugar que antes — só o retângulo desenhado ficou fixo.
+const JOLLY_COMPANION_SCALE = JOLLY_COMPANION_HEIGHT / JOLLY_COMPANION_CROP.h;
+const JOLLY_COMPANION_DRAW_SIZE = 256 * JOLLY_COMPANION_SCALE; // ~114,6 px
+const JOLLY_CONTENT_CENTER_Y = 143; // centro vertical da união (43..243)
 
 // === CAMPO DE FORÇA DO JOLLY (rodada 21) ===
 // O companheiro projeta uma bolha roxa ao redor da jogadora que destrói
@@ -1958,15 +1969,15 @@ const enemyAnimationFrames = {
     death: playerImages.deathFrames
 };
 
-// Recorte do conteúdo visível de cada animação do sprite (frames 256×256;
-// medido por transparência alfa nos PNGs de assets/*/frames).
-// O quadro tem 20 px de margem no topo e 13 px embaixo, e desenhá-lo inteiro
-// deixava o chefão flutuando ~10 px acima do chão (escala 1,8×) com a cabeça
-// para fora da caixa de colisão — o "recorte ruim" ao andar. Com o recorte,
-// os pés encostam no chão e a cabeça fica no topo da caixa; a altura visível
-// não muda (o tamanho 1,8× do chefão é mantido). O centro horizontal do
-// recorte é ~127 em todas as animações, então o personagem não balança de
-// um lado para o outro ao trocar de quadro.
+// REFERÊNCIA — uniões do conteúdo visível de cada animação do sprite
+// (frames 256×256; medido por transparência alfa nos PNGs de assets/*/frames).
+// NÃO é mais usada pelo desenho desde a rodada 23: o desenho passou a usar
+// o quadro INTEIRO (ver SPRITE_FOOT_Y abaixo). A tabela fica aqui como
+// registro das medidas — não reative o recorte: a largura desenhada mudava
+// a cada animação (idle 180 → walk 136 → jump 126) e a personagem parecia
+// perder pedaços ao trocar de frame. O quadro tem 20 px de margem no topo
+// e 13 px embaixo; o centro horizontal do conteúdo é ~127 em todas as
+// animações, então o quadro inteiro não balança de um lado para o outro.
 const ENEMY_SPRITE_CROP = {
     idle: { x: 38, y: 18, w: 180, h: 229 }, // rodada 18: união x 40..215, y 20..244 + 2 px de folga (antes o recorte cortava 1 px do pé)
     walk: { x: 60, y: 18, w: 136, h: 229 }, // rodada 18: união x 62..193, y 20..244 + 2 px de folga
@@ -1994,6 +2005,20 @@ const ENEMY_SPRITE_CROP = {
     // Sequência de ataque frontal (cópia do bloco da direita).
     attack: { x: 43, y: 10, w: 170, h: 243 }
 };
+
+// Rodada 23 — IMAGEM INTEIRA (sem recorte): todos os quadros 256×256 têm o
+// conteúdo centrado em x≈128 e os pés em y≈244 (o tiro e o ataque chegam a
+// y 249–250 por brilho do raio/balanço da arma, ainda dentro do quadro),
+// então desenhar o quadro inteiro num retângulo FIXO não treme, não
+// desloca e não corta nada — a largura na tela é idêntica em todas as
+// animações. Os pés são ancorados na base da caixa de colisão por
+// SPRITE_FOOT_Y (antes o recorte fazia isso; o quadro inteiro ancorado na
+// base do quadro flutuava ~10 px na escala 1,8× do chefão porque a base do
+// quadro é y=256). SPRITE_GUN_Y é a altura da mão/arma no quadro: preserva
+// exatamente a posição antiga da arma desenhada (42% do recorte idle).
+const SPRITE_FRAME_SIZE = 256;
+const SPRITE_FOOT_Y = 244; // linha dos pés no quadro (ancora no chão)
+const SPRITE_GUN_Y = 114;  // altura da mão/arma no quadro
 
 function updateEnemyAnimationState(enemy) {
     const next = enemy.isDying ? 'death' :
@@ -3395,21 +3420,9 @@ function getSpecialSpriteLayout(animName) {
     return { drawX: centerX - visibleCenterX, drawY: posY + collisionHeight - metric.footY * spriteScale, drawSize };
 }
 
-// Recorte visível da animação atual da jogadora (mesma tabela dos inimigos,
-// rodada 14). Para 'shoot', o recorte depende da direção do tiro
-// (bloco = shootFrameStart / 8; ordem: cima, cima-direita, direita,
-// baixo-direita, baixo, baixo-esquerda, esquerda, cima-esquerda).
-// Devolve null quando a animação não tem recorte medido — nesse caso o
-// desenho usa o quadro inteiro, como antes.
-function getPlayerSpriteCrop() {
-    if (currentAnim === 'shoot') {
-        const dirCrops = ['shoot_up', 'shoot_up_right', 'shoot_right', 'shoot_down_right', 'shoot_down', 'shoot_down_left', 'shoot_left', 'shoot_up_left'];
-        const block = Math.floor(shootFrameStart / 8) % 8;
-        return ENEMY_SPRITE_CROP[dirCrops[block]] || ENEMY_SPRITE_CROP.shoot;
-    }
-    if (currentAnim === 'weapon_attack_sequence') return ENEMY_SPRITE_CROP.attack;
-    return ENEMY_SPRITE_CROP[currentAnim] || null;
-}
+// Rodada 23: getPlayerSpriteCrop foi removido — a jogadora agora desenha
+// o quadro INTEIRO (sem recorte), igual aos inimigos. O recorte por
+// animação/direção era a causa da largura que saltava ao trocar de frame.
 
 function drawPlayer() {
     const anim = animations[currentAnim];
@@ -3425,39 +3438,32 @@ function drawPlayer() {
             : actionFrameIndex;
         const image = anim.frames[frameOffset + frameIndexInGroup];
         if (image?.complete && image.naturalWidth > 0) {
-            // Rodada 14: desenha o RECORTE visível da animação, não o quadro
-            // inteiro (256×256). Antes, o quadro inteiro virava uma caixa
-            // fixa de 110×110 e o conteúdo real variava de 77 px (walk) a
-            // 250 px (tiro na diagonal) — a personagem dobrava de largura
-            // ao trocar de animação e parecia um poste ao andar ("fininha").
-            // Agora a largura desenhada é proporcional ao recorte real, os
-            // pés ancoram no chão e o conteúdo centra na caixa de colisão,
-            // igual ao desenho dos inimigos/chefona. O raio de energia fica
-            // dentro do recorte (união por direção) e não é cortado.
-            const crop = getPlayerSpriteCrop();
-            const targetVisibleHeight = PLAYER_RENDER_CONFIG.visual.targetVisibleHeight;
-            const refSize = PLAYER_RENDER_CONFIG.visual.referenceFrameSize;
-            let sx = 0, sy = 0, sw = image.naturalWidth, sh = image.naturalHeight;
-            let drawW, drawH;
-            if (crop) {
-                sx = crop.x; sy = crop.y; sw = crop.w; sh = crop.h;
-                const cropScale = targetVisibleHeight / refSize;
-                drawW = sw * cropScale; drawH = sh * cropScale;
-            } else {
-                const ratio = image.naturalWidth / image.naturalHeight;
-                drawW = targetVisibleHeight * ratio;
-                drawH = targetVisibleHeight;
-            }
+            // Rodada 23: IMAGEM INTEIRA — o quadro 256×256 completo, sem
+            // recorte, num retângulo FIXO de 110×110 em TODAS as animações.
+            // A rodada 14 usava o recorte visível de cada animação e a
+            // largura desenhada saltava (idle 180 → walk 136 → jump 126),
+            // então ao trocar de frame a personagem encolhia/esticava de
+            // repente e parecia perder pedaços — o pedido do Julio ("deve
+            // ficar mais largo para ajustar ou full image"). O quadro
+            // inteiro resolve: o conteúdo é centrado em x≈128 e os pés
+            // estão em y≈244 em todos os quadros, então o retângulo fixo
+            // não treme, não desloca e não corta nada (o raio de energia
+            // do tiro e o balanço do ataque ficam dentro do quadro). Os
+            // pés são ancorados na base da caixa de colisão por
+            // SPRITE_FOOT_Y — a margem transparente de 12 px do quadro
+            // fica abaixo da caixa e não aparece.
+            const drawSize = PLAYER_RENDER_CONFIG.visual.targetVisibleHeight;
+            const drawW = drawSize, drawH = drawSize;
             const x = centerX - drawW / 2;
-            const y = posY + collisionHeight - drawH;
+            const y = posY + collisionHeight - SPRITE_FOOT_Y * drawSize / SPRITE_FRAME_SIZE;
             ctx.save();
             // Shoot já contém cada uma das 8 direções; não espelhar de novo.
             if (currentAnim !== 'shoot' && !facingRight) {
                 ctx.translate(centerX, 0);
                 ctx.scale(-1, 1);
-                ctx.drawImage(image, sx, sy, sw, sh, -drawW / 2, y, drawW, drawH);
+                ctx.drawImage(image, -drawW / 2, y, drawW, drawH);
             } else {
-                ctx.drawImage(image, sx, sy, sw, sh, x, y, drawW, drawH);
+                ctx.drawImage(image, x, y, drawW, drawH);
             }
             ctx.restore();
         }
@@ -3466,22 +3472,22 @@ function drawPlayer() {
         if (image?.complete && image.naturalWidth > 0) {
             const layout = anim.type === 'sprite' ? getSpecialSpriteLayout(currentAnim) : null;
             const targetVisibleHeight = PLAYER_RENDER_CONFIG.visual.targetVisibleHeight;
-            // Sequência de ataque (rodada 14): usa o recorte medido (attack),
-            // igual ao Shoot da frente — antes desenhava o quadro inteiro.
-            const atkCrop = (anim.type === 'sequence' && currentAnim === 'weapon_attack_sequence') ? ENEMY_SPRITE_CROP.attack : null;
-            const w = layout?.drawSize ?? (atkCrop ? atkCrop.w * targetVisibleHeight / PLAYER_RENDER_CONFIG.visual.referenceFrameSize : image.naturalWidth * targetVisibleHeight / image.naturalHeight);
-            const h = layout?.drawSize ?? (atkCrop ? atkCrop.h * targetVisibleHeight / PLAYER_RENDER_CONFIG.visual.referenceFrameSize : targetVisibleHeight);
+            // Sequência de ataque (rodada 23): imagem inteira 256×256 num
+            // retângulo fixo, igual ao resto — a rodada 14 usava o recorte
+            // medido (attack) e a largura saltava ao trocar de animação.
+            // Os sprites especiais ('sprite', 1024 px) já desenham a imagem
+            // inteira com o layout próprio e não mudam aqui.
+            const w = layout?.drawSize ?? targetVisibleHeight;
+            const h = layout?.drawSize ?? targetVisibleHeight;
             const x = layout?.drawX ?? (centerX - w / 2);
-            const y = layout?.drawY ?? (posY + collisionHeight - h);
+            const y = layout?.drawY ?? (posY + collisionHeight - SPRITE_FOOT_Y * targetVisibleHeight / SPRITE_FRAME_SIZE);
             ctx.save();
             if (!facingRight) {
                 ctx.translate(centerX, 0);
                 ctx.scale(-1, 1);
-                if (atkCrop) ctx.drawImage(image, atkCrop.x, atkCrop.y, atkCrop.w, atkCrop.h, -(x - centerX) - w, y, w, h);
-                else ctx.drawImage(image, -(x - centerX) - w, y, w, h);
+                ctx.drawImage(image, -(x - centerX) - w, y, w, h);
             } else {
-                if (atkCrop) ctx.drawImage(image, atkCrop.x, atkCrop.y, atkCrop.w, atkCrop.h, x, y, w, h);
-                else ctx.drawImage(image, x, y, w, h);
+                ctx.drawImage(image, x, y, w, h);
             }
             ctx.restore();
         }
@@ -3545,8 +3551,8 @@ function updateJollyCompanion() {
     jollyCompanion.x += (target.x - jollyCompanion.x) * 0.06;
     jollyCompanion.y += (target.y - jollyCompanion.y) * 0.06;
     // Mantém na tela (a jogadora pode encostar na borda esquerda).
-    const drawW = JOLLY_COMPANION_CROP.w * (JOLLY_COMPANION_HEIGHT / JOLLY_COMPANION_CROP.h);
-    const halfW = drawW / 2, halfH = JOLLY_COMPANION_HEIGHT / 2;
+    // (quadro inteiro: retângulo fixo JOLLY_COMPANION_DRAW_SIZE.)
+    const halfW = JOLLY_COMPANION_DRAW_SIZE / 2, halfH = JOLLY_COMPANION_DRAW_SIZE / 2;
     jollyCompanion.x = Math.max(halfW, Math.min(CANVAS_WIDTH - halfW, jollyCompanion.x));
     jollyCompanion.y = Math.max(halfH, Math.min(CANVAS_HEIGHT - halfH, jollyCompanion.y));
     // Troca de quadro a cada ~8 ticks, em loop.
@@ -3557,20 +3563,24 @@ function updateJollyCompanion() {
     }
 }
 
-// Desenha o companheiro com o recorte medido (sem cortar a arte), ~90 px
-// de altura, balanço senoidal e espelhado com o olhar da jogadora. Sem
-// colisão, dano, tiro ou filtro de cor — só o brilho roxo suave da aura.
-// Se nenhum quadro carregou, não desenha nada (o jogo segue normal).
+// Desenha o companheiro com a imagem inteira (sem recorte, rodada 23),
+// ~90 px de altura visível, balanço senoidal e espelhado com o olhar da
+// jogadora. Sem colisão, dano, tiro ou filtro de cor — só o brilho roxo
+// suave da aura. Se nenhum quadro carregou, não desenha nada (o jogo segue
+// normal).
 function drawJollyCompanion() {
     if (!jollyCompanion.placed) resetJollyCompanion();
     const img = jollyCompanionFrames[jollyCompanion.frame];
     if (!img || !img.complete || img.naturalWidth === 0) return;
-    const crop = JOLLY_COMPANION_CROP;
-    const drawH = JOLLY_COMPANION_HEIGHT;
-    const drawW = crop.w * (drawH / crop.h);
+    // Imagem inteira num retângulo fixo: o centro do conteúdo (x=128,
+    // y=143 no quadro) fica no centro do companheiro, então o conteúdo
+    // ocupa exatamente o mesmo lugar que antes (união 186×201 centrada),
+    // só que sem recorte — nada de salto ao trocar de quadro.
+    const drawSize = JOLLY_COMPANION_DRAW_SIZE;
+    const scale = JOLLY_COMPANION_SCALE;
     const bob = Math.sin((frameNow || 0) * 0.0022) * 6;
-    const drawX = jollyCompanion.x - drawW / 2;
-    const drawY = jollyCompanion.y - drawH / 2 + bob;
+    const drawX = jollyCompanion.x - 128 * scale;
+    const drawY = jollyCompanion.y - JOLLY_CONTENT_CENTER_Y * scale + bob;
     // Aura mais fraca/apagada quando o campo está caído/recarregando
     // (rodada 21): a energia do campo dita o brilho do companheiro —
     // sem energia, sem brilho e meio transparente; com energia cheia,
@@ -3583,9 +3593,9 @@ function drawJollyCompanion() {
     if (!facingRight) {
         ctx.translate(jollyCompanion.x, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, -drawW / 2, drawY, drawW, drawH);
+        ctx.drawImage(img, -drawSize / 2, drawY, drawSize, drawSize);
     } else {
-        ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, drawX, drawY, drawW, drawH);
+        ctx.drawImage(img, drawX, drawY, drawSize, drawSize);
     }
     ctx.restore();
 }
@@ -4489,7 +4499,11 @@ function drawMuseBoss(enemy, drawY, drawSize) {
 function drawEnemyWeapon(enemy, drawY, drawSize) {
     const direction = enemy.ai?.facingRight ? 1 : -1;
     const cx = enemy.x + (enemy.w || enemy.size) / 2;
-    const gunY = drawY + drawSize * 0.42;
+    // Rodada 23: drawY/drawSize agora são o quadro inteiro (antes eram o
+    // recorte) — a altura da arma é SPRITE_GUN_Y no quadro, que preserva
+    // exatamente a posição antiga (42% do recorte idle) e casa com a boca
+    // do tiro em getEnemyAimDirection (sy = enemy.y + h * 0,42).
+    const gunY = drawY + drawSize * (SPRITE_GUN_Y / SPRITE_FRAME_SIZE);
     const length = enemy.weaponType === 'nuclear' ? 34 : (enemy.weaponType === 'laser' ? 30 : 25);
     const color = enemy.isBoss ? '#ff66ff' : (enemy.type === 'robot' ? '#66ccff' : '#ff6644');
     ctx.save();
@@ -4639,21 +4653,22 @@ function drawEnemies() {
             const frames = enemyAnimationFrames[animState] || enemyAnimationFrames.idle;
             const spriteImage = frames?.[enemy.anim?.frameIndex || 0];
             const facingRight = !!enemy.ai?.facingRight;
-            // Mesma regra da jogadora: altura 110 (× escala do chefão) e largura
-            // proporcional ao quadro — nunca esticar o sprite para quadrado.
-            // drawSize/drawY (quadro inteiro) continuam valendo para o medalhão
-            // do Muse; o sprite comum usa o recorte (ENEMY_SPRITE_CROP), que
-            // ancora os pés no chão (ver tabela: o quadro tem margem em cima
-            // e embaixo e desenhá-lo inteiro flutuava o chefão).
+            // Rodada 23: IMAGEM INTEIRA — o quadro 256×256 completo num
+            // retângulo FIXO drawSize×drawSize em todas as animações
+            // (110 normal, 198 o chefão). Antes o recorte visível de cada
+            // animação mudava a largura desenhada (idle 180 → walk 136 →
+            // jump 126) e o inimigo/chefão parecia perder pedaços ao trocar
+            // de frame. Os pés são ancorados na base da caixa de colisão
+            // por SPRITE_FOOT_Y (a margem transparente de 12 px do quadro
+            // fica abaixo da caixa). drawSize/drawY continuam valendo para
+            // o medalhão do Muse, que já usa o quadro inteiro.
             const baseDrawSize = PLAYER_RENDER_CONFIG.visual.targetVisibleHeight;
             const drawSize = baseDrawSize * (enemy.visualScale || 1);
             const drawY = enemy.y + h - drawSize;
-            const crop = ENEMY_SPRITE_CROP[animState] || ENEMY_SPRITE_CROP.idle;
-            const cropScale = drawSize / 256;
-            const spriteDrawH = crop.h * cropScale;
-            const spriteDrawW = crop.w * cropScale;
-            const spriteDrawX = enemy.x + w / 2 - spriteDrawW / 2;
-            const spriteDrawY = enemy.y + h - spriteDrawH;
+            const spriteDrawW = drawSize;
+            const spriteDrawH = drawSize;
+            const spriteDrawX = enemy.x + w / 2 - drawSize / 2;
+            const spriteDrawY = enemy.y + h - SPRITE_FOOT_Y * drawSize / SPRITE_FRAME_SIZE;
 
             // === AURA DO CHEFÃO (ANTES DO SPRITE) ===
             // Antes eram dois fillRect roxos em volta da caixa de colisão —
@@ -4696,15 +4711,16 @@ function drawEnemies() {
                 if (!facingRight) {
                     ctx.translate(enemy.x + w / 2, 0);
                     ctx.scale(-1, 1);
-                    ctx.drawImage(spriteImage, crop.x, crop.y, crop.w, crop.h, -spriteDrawW / 2, spriteDrawY, spriteDrawW, spriteDrawH);
+                    ctx.drawImage(spriteImage, -spriteDrawW / 2, spriteDrawY, spriteDrawW, spriteDrawH);
                 } else {
-                    ctx.drawImage(spriteImage, crop.x, crop.y, crop.w, crop.h, spriteDrawX, spriteDrawY, spriteDrawW, spriteDrawH);
+                    ctx.drawImage(spriteImage, spriteDrawX, spriteDrawY, spriteDrawW, spriteDrawH);
                 }
                 ctx.restore();
             }
 
             // O Muse não usa arma desenhada (atira do retrato); os demais sim.
-            if (!enemy.isMuse) drawEnemyWeapon(enemy, spriteDrawY, spriteDrawH);
+            // (quadro inteiro: topo do quadro + tamanho do quadro.)
+            if (!enemy.isMuse) drawEnemyWeapon(enemy, spriteDrawY, drawSize);
 
             // Telegraph da mira (linha tracejada + "!") — ver drawEnemyAimTelegraph.
             drawEnemyAimTelegraph(enemy);
@@ -4716,9 +4732,9 @@ function drawEnemies() {
             // O Muse não usa a coroa (o retrato + o nome já identificam o chefão).
             if (enemy.isBoss && !enemy.isMuse) {
                 ctx.globalAlpha = 1.0;
-                // Acima do sprite (a estrela acompanha a cabeça visível, que
-                // agora encosta no topo da caixa por causa do recorte).
-                const crownY = spriteDrawY - 34;
+                // Acima do sprite: a estrela acompanha o topo da cabeça
+                // visível (quadro y≈20), não o topo do quadro.
+                const crownY = spriteDrawY + (20 * drawSize) / SPRITE_FRAME_SIZE - 34;
                 const crownX = enemy.x + w / 2;
                 
                 // Estrela dourada acima do chefão
