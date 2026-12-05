@@ -669,7 +669,23 @@ const JOLLY_FIELD_MAX_ENERGY = 100;
 const JOLLY_FIELD_BLOCK_COST = 34; // 3 balas para esvaziar (100 / 34)
 const JOLLY_FIELD_RECHARGE_DELAY = 90; // ~1,5 s sem energia após o último bloqueio
 const JOLLY_FIELD_RECHARGE_RATE = 20 / 60; // +20/s depois do atraso
-let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0, fieldFlash: 0 };
+let jollyCompanion = { x: 0, y: 0, frame: 0, frameTimer: 0, placed: false, fieldEnergy: JOLLY_FIELD_MAX_ENERGY, fieldDelay: 0, fieldFlash: 0, fireCooldown: 0 };
+
+// === TIRO DE APOIO DO JOLLY (rodada 24) ===
+// O companheiro atira sozinho esferas de energia roxa no inimigo vivo
+// mais próximo (até 600 px), ~1 tiro a cada 1,4 s, dano 8 — apoio, não
+// canhão (o chefão tem 1000 de vida). A esfera entra no array `bullets`
+// com type 'jolly' e o acerto usa a mesma colisão das balas da jogadora
+// (checkCollisions: type !== 'enemy') — HP, morte, barra do chefão e
+// pontos funcionam igual. Não custa energia da arma da jogadora, não
+// usa o feixe dela e não machuca a jogadora.
+const JOLLY_FIRE_RANGE = 600;       // alcance máximo até o alvo (px)
+const JOLLY_FIRE_INTERVAL = 84;     // ~1,4 s entre tiros (60 fps)
+const JOLLY_FIRE_DAMAGE = 8;        // apoio — não canhão
+const JOLLY_FIRE_SPEED = 9;         // px por quadro
+const JOLLY_FIRE_SIZE = 6;          // raio da esfera roxa
+const JOLLY_FIRE_COLOR = '#cc66ff'; // roxo — diferente do feixe ciano e das esferas rosa
+const JOLLY_FIRE_LIFE = 70;         // ~630 px de voo na velocidade 9
 
 function jollyCompanionArtReady() {
     return jollyCompanionFrames.some(img => img && img.complete && img.naturalWidth > 0);
@@ -3540,6 +3556,7 @@ function resetJollyCompanion() {
     jollyCompanion.fieldEnergy = JOLLY_FIELD_MAX_ENERGY;
     jollyCompanion.fieldDelay = 0;
     jollyCompanion.fieldFlash = 0;
+    jollyCompanion.fireCooldown = 42; // rodada 24: ~0,7 s de graça ao (re)começar
 }
 
 // Segue a jogadora com atraso (lerp 0.06 por quadro): ele "segue", não
@@ -3625,6 +3642,53 @@ function updateJollyForceField() {
         return;
     }
     jollyCompanion.fieldEnergy = Math.min(JOLLY_FIELD_MAX_ENERGY, jollyCompanion.fieldEnergy + JOLLY_FIELD_RECHARGE_RATE);
+}
+
+// === TIRO DE APOIO DO JOLLY (rodada 24) ===
+// Dispara sozinho uma esfera roxa no inimigo vivo mais próximo do
+// Jolly (soldado, drone, robô ou chefão — incluindo o Muse), dentro de
+// 600 px. Sem inimigo no alcance, não atira. Roda no fluxo normal do
+// loop — congela na pausa (o loop retorna antes) e não avança no Game
+// Over (o loop retorna antes daqui quando a tela de Game Over está na
+// tela; durante a animação de morte o gameOver já está marcado e o
+// retorno abaixo também segura). Não mexe no campo de força nem no voo.
+function updateJollySupportFire() {
+    if (gameState.gameOver) return;
+    if (!jollyCompanion.placed) { resetJollyCompanion(); return; }
+    if (jollyCompanion.fireCooldown > 0) { jollyCompanion.fireCooldown--; return; }
+    // Inimigo vivo mais próximo do Jolly, dentro do alcance.
+    let target = null;
+    let bestDistSq = JOLLY_FIRE_RANGE * JOLLY_FIRE_RANGE;
+    for (const enemy of enemies) {
+        if (enemy.isDying) continue;
+        const cx = enemy.x + (enemy.w || enemy.size) / 2;
+        const cy = enemy.y + (enemy.h || enemy.size) / 2;
+        const dx = cx - jollyCompanion.x;
+        const dy = cy - jollyCompanion.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) { bestDistSq = dSq; target = { x: cx, y: cy }; }
+    }
+    if (!target) return;
+    const angle = Math.atan2(target.y - jollyCompanion.y, target.x - jollyCompanion.x);
+    addBullet({
+        x: jollyCompanion.x,
+        y: jollyCompanion.y,
+        vx: Math.cos(angle) * JOLLY_FIRE_SPEED,
+        vy: Math.sin(angle) * JOLLY_FIRE_SPEED,
+        damage: JOLLY_FIRE_DAMAGE,
+        color: JOLLY_FIRE_COLOR,
+        type: 'jolly',
+        weaponKey: 'jolly',
+        size: JOLLY_FIRE_SIZE,
+        life: JOLLY_FIRE_LIFE,
+        isJolly: true
+    });
+    // Faísca roxa na saída do tiro + som suave (fallback Web Audio).
+    for (let i = 0; i < 4; i++) {
+        addParticle({ x: jollyCompanion.x, y: jollyCompanion.y, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3, life: 12, color: Math.random() > 0.5 ? '#e0a0ff' : '#cc66ff', size: Math.random() * 2 + 1.5 });
+    }
+    playSound('jollyShot', 1500, 70);
+    jollyCompanion.fireCooldown = JOLLY_FIRE_INTERVAL;
 }
 
 // Bolha roxa INCONFUNDÍVEL ao redor da jogadora (rodada 22 — a da
@@ -4248,6 +4312,28 @@ function drawBullets(playerOnly = false) {
             continue;
         }
         
+        // === ESFERA ROXA DO JOLLY (rodada 24) ===
+        // Esfera pequena com brilho roxo e núcleo claro — bem diferente
+        // do feixe ciano da jogadora e das esferas rosa dos inimigos.
+        // Desenhada no passe dos raios (depois da jogadora e dos
+        // inimigos), nunca como feixe: não usa drawPlayerBeam.
+        if (bullet.isJolly) {
+            ctx.save();
+            ctx.fillStyle = bullet.color;
+            ctx.shadowColor = bullet.color;
+            ctx.shadowBlur = renderEffects ? 14 : 0;
+            ctx.beginPath();
+            ctx.arc(bullet.x, bullet.y, bullet.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(bullet.x, bullet.y, Math.max(2, bullet.size * 0.45), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+            continue;
+        }
+
         // === RAIO DE ENERGIA DA JOGADORA (rodada 10) ===
         if (playerOnly) drawPlayerBeam(bullet, time);
     }
@@ -6395,6 +6481,10 @@ function gameLoop(currentTime) {
     // Campo de força do Jolly (rodada 21): recarga por quadro; congela
     // na pausa pelo mesmo motivo (o loop retorna antes quando pausado).
     updateJollyForceField();
+
+    // Tiro de apoio do Jolly (rodada 24): esfera roxa no inimigo mais
+    // próximo; congela na pausa e não atira no Game Over, como o resto.
+    updateJollySupportFire();
     
     // Atualiza elementos do jogo
     updateBullets();
