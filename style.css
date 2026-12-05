@@ -172,6 +172,52 @@ canvas {
     border-color: #999;
 }
 
+/* Botão da Rádio Tatuapé FM (mesma família visual do botão de tela cheia) */
+.radio-btn {
+    position: fixed;
+    top: 25px; /* Alinhado com o botão de tela cheia, no canto direito */
+    right: 14px;
+    background: linear-gradient(135deg, #1a1a2e, #16213e);
+    color: #fff;
+    border: 2px solid #555;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-family: 'Courier New', monospace;
+    font-size: 9px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    z-index: 1001;
+    line-height: 1;
+}
+
+.radio-btn:hover {
+    background: linear-gradient(135deg, #2a2a4e, #26315e);
+    border-color: #777;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    transform: translateY(-1px);
+}
+
+.radio-btn:active {
+    transform: translateY(0px);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* Rádio tocando: destaque verde */
+.radio-btn.radio-on {
+    background: linear-gradient(135deg, #14532d, #166534);
+    border-color: #2ecc71;
+    box-shadow: 0 0 12px rgba(46, 204, 113, 0.55);
+}
+
+/* Stream indisponível: vermelho suave */
+.radio-btn.radio-error {
+    background: linear-gradient(135deg, #3d1a1a, #2e1616);
+    border-color: #e74c3c;
+    color: #f5b7b1;
+}
+
 /* Efeito de scan lines */
 canvas::after {
     content: '';
@@ -229,6 +275,11 @@ canvas::after {
         font-size: 8px;
         padding: 3px 6px;
         top: 10px; /* Bem no topo, acima das barras de energia/escudo */
+    }
+    .radio-btn {
+        font-size: 8px;
+        padding: 3px 6px;
+        top: 10px; /* Alinhado com o botão de tela cheia */
     }
     .game-info {
         font-size: 12px;

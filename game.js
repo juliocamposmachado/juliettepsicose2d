@@ -174,6 +174,120 @@ function generateSound(frequency, duration, type = 'sine') {
     }
 }
 
+// === RÁDIO TATUAPÉ FM (stream de fundo, botão 📻) ===
+// O stream é HTTP e a prévia é HTTPS: áudio é conteúdo misto "permitido"
+// pelos navegadores, então o elemento toca normalmente. Começa DESLIGADO
+// porque o navegador bloqueia autoplay com som — só liga com o clique do
+// jogador (ou tecla U). Independente do mute do jogo (tecla M) e do
+// restartGame/troca de fase: nada aqui pausa o áudio.
+const RADIO_STREAM_URL = 'http://82.145.41.8/stream.mp3?ipport=82.145.41.8_25646';
+const RADIO_VOLUME = 0.6;
+let radioPlaying = false;
+let radioUnavailable = false;
+let radioAudioEl = null;
+let radioBtnEl = null;
+let radioWired = false;
+
+function getRadioAudio() {
+    if (!radioAudioEl) {
+        try { radioAudioEl = document.getElementById('radioStream'); } catch (e) { radioAudioEl = null; }
+        if (radioAudioEl && !radioAudioEl.src) radioAudioEl.src = RADIO_STREAM_URL;
+    }
+    return radioAudioEl;
+}
+
+function updateRadioButton() {
+    if (!radioBtnEl) {
+        try { radioBtnEl = document.getElementById('radioBtn'); } catch (e) { radioBtnEl = null; }
+    }
+    const btn = radioBtnEl;
+    if (!btn) return;
+    if (radioUnavailable) {
+        btn.textContent = '📻 INDISPONÍVEL';
+        btn.classList.remove('radio-on');
+        btn.classList.add('radio-error');
+    } else if (radioPlaying) {
+        btn.textContent = '📻 TOCANDO';
+        btn.classList.add('radio-on');
+        btn.classList.remove('radio-error');
+    } else {
+        btn.textContent = '📻 RÁDIO';
+        btn.classList.remove('radio-on');
+        btn.classList.remove('radio-error');
+    }
+}
+
+function toggleRadio() {
+    const audio = getRadioAudio();
+    if (!audio) {
+        radioUnavailable = true;
+        updateRadioButton();
+        return;
+    }
+    if (radioPlaying) {
+        try { audio.pause(); } catch (e) { console.log('Erro ao pausar a rádio:', e); }
+        radioPlaying = false;
+        updateRadioButton();
+        return;
+    }
+    // Ligar: volume fixo e tentativa de play (só funciona a partir de
+    // um gesto do usuário — clique ou tecla — por causa do autoplay).
+    try { audio.volume = RADIO_VOLUME; } catch (e) {}
+    radioUnavailable = false;
+    let playResult;
+    try {
+        playResult = audio.play();
+    } catch (e) {
+        radioPlaying = false;
+        radioUnavailable = true;
+        updateRadioButton();
+        console.log('Rádio indisponível:', e);
+        return;
+    }
+    if (playResult && typeof playResult.then === 'function') {
+        playResult.then(() => {
+            radioPlaying = true;
+            radioUnavailable = false;
+            updateRadioButton();
+        }).catch((e) => {
+            radioPlaying = false;
+            radioUnavailable = true;
+            updateRadioButton();
+            console.log('Rádio indisponível:', e);
+        });
+    } else {
+        // Navegadores antigos: play() sem Promise — considera ligado.
+        radioPlaying = true;
+        updateRadioButton();
+    }
+}
+
+function initRadio() {
+    if (radioWired) return;
+    radioWired = true;
+    try { radioBtnEl = document.getElementById('radioBtn'); } catch (e) { radioBtnEl = null; }
+    const audio = getRadioAudio();
+    if (audio) {
+        try { audio.volume = RADIO_VOLUME; } catch (e) {}
+        if (audio.addEventListener) {
+            audio.addEventListener('error', () => {
+                radioPlaying = false;
+                radioUnavailable = true;
+                updateRadioButton();
+            });
+            audio.addEventListener('playing', () => {
+                radioPlaying = true;
+                radioUnavailable = false;
+                updateRadioButton();
+            });
+        }
+    }
+    if (radioBtnEl && radioBtnEl.addEventListener) {
+        radioBtnEl.addEventListener('click', toggleRadio);
+    }
+    updateRadioButton();
+}
+
 // Arrays para gerenciar elementos do jogo
 const bullets = [];
 const enemies = [];
@@ -855,6 +969,11 @@ document.addEventListener('keydown', e => {
         // Alternar sons
         gameAudio.enabled = !gameAudio.enabled;
         console.log('Sons:', gameAudio.enabled ? 'Ligados' : 'Desligados');
+    }
+
+    if (e.code === 'KeyU') {
+        // Rádio Tatuapé FM: ligar/desligar o stream de fundo
+        toggleRadio();
     }
     
     if (e.code === 'KeyH') {
@@ -6825,6 +6944,9 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Inicializar sistema de sons
     initializeSounds();
+
+    // Inicializar a Rádio Tatuapé FM (botão 📻, começa desligada)
+    initRadio();
     
     // Inicializar controles móveis
     initMobileControls();
