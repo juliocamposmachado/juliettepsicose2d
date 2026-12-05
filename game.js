@@ -5242,35 +5242,108 @@ function drawEnemyAtoms(enemy) {
     ctx.restore();
 }
 
-// Desenhar power-ups
+// Rodada 27 — CRISTAIS BRILHANTES: cor por tipo de power-up (a cor diz o
+// tipo, sem letra). Life virou dourado e bomb virou roxo escuro com brilho
+// vermelho — antes spread e bomb eram os dois vermelhos e confundiam.
+const POWERUP_CRYSTAL_COLORS = {
+    spread:  { base: '#ff4444', glow: '#ff4444' },
+    laser:   { base: '#44ff44', glow: '#44ff44' },
+    machine: { base: '#4444ff', glow: '#4444ff' },
+    health:  { base: '#ff44ff', glow: '#ff44ff' },
+    life:    { base: '#ffcc33', glow: '#ffcc33' },
+    bomb:    { base: '#8800cc', glow: '#ff2222' },
+    normal:  { base: '#ffffff', glow: '#cfe8ff' },
+};
+
+// Desenhar power-ups como cristais brilhantes (rodada 27) — substitui o
+// losango chapado com letra. Só o visual muda: mesmo tamanho (~15 px),
+// mesmo balanço vertical e mesma caixa de coleta.
 function drawPowerups() {
-    for (const powerup of powerups) {
-        // Efeito de brilho
+    const time = frameNow || Date.now();
+    for (let i = 0; i < powerups.length; i++) {
+        const powerup = powerups[i];
+        const colors = POWERUP_CRYSTAL_COLORS[powerup.type] || POWERUP_CRYSTAL_COLORS.normal;
+        const cx = powerup.x + powerup.size / 2;
+        const cy = powerup.y + powerup.size / 2;
+        const s = powerup.size;
+        const w = s * 0.42, h = s * 0.75; // cristal alongado
+        const pulse = Math.sin(time * 0.006 + i * 1.3);
+        const phase = i * 1.7;
+
         ctx.save();
-        ctx.globalAlpha = 0.8 + Math.sin((frameNow || Date.now()) * 0.01) * 0.2;
-        
-        // Cor do power-up baseada no tipo
-        switch(powerup.type) {
-            case 'spread': ctx.fillStyle = '#ff4444'; break;
-            case 'laser': ctx.fillStyle = '#44ff44'; break;
-            case 'machine': ctx.fillStyle = '#4444ff'; break;
-            case 'health': ctx.fillStyle = '#ff44ff'; break;
-            case 'life': ctx.fillStyle = '#ffaa44'; break;
-            case 'bomb': ctx.fillStyle = '#ff0000'; break; // Vermelho para bomba
-            default: ctx.fillStyle = '#ffffff';
-        }
-        
-        // Desenha power-up como losango
-        ctx.translate(powerup.x + powerup.size/2, powerup.y + powerup.size/2);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillRect(-powerup.size/2, -powerup.size/2, powerup.size, powerup.size);
-        
-        // Texto do tipo
+        ctx.translate(cx, cy);
+        ctx.globalAlpha = 0.85 + 0.15 * pulse;
+
+        // --- corpo do cristal (giro lento, ~7 s por volta) ---
+        ctx.save();
+        ctx.rotate(time * 0.0009 + phase);
+        ctx.shadowColor = colors.glow;
+        ctx.shadowBlur = 10 + 4 * pulse;
+        ctx.beginPath();
+        ctx.moveTo(0, -h);
+        ctx.lineTo(w * 0.85, -h * 0.45);
+        ctx.lineTo(w, h * 0.25);
+        ctx.lineTo(0, h);
+        ctx.lineTo(-w, h * 0.25);
+        ctx.lineTo(-w * 0.85, -h * 0.45);
+        ctx.closePath();
+        ctx.fillStyle = colors.base;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        // Facetas: face esquerda mais escura, direita mais clara.
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.beginPath();
+        ctx.moveTo(0, -h);
+        ctx.lineTo(-w * 0.85, -h * 0.45);
+        ctx.lineTo(-w, h * 0.25);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.beginPath();
+        ctx.moveTo(0, -h);
+        ctx.lineTo(w * 0.85, -h * 0.45);
+        ctx.lineTo(w, h * 0.25);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+        // Linhas das facetas.
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, -h); ctx.lineTo(0, h);
+        ctx.moveTo(0, -h); ctx.lineTo(-w * 0.85, -h * 0.45);
+        ctx.moveTo(0, -h); ctx.lineTo(w * 0.85, -h * 0.45);
+        ctx.moveTo(0, h); ctx.lineTo(-w, h * 0.25);
+        ctx.moveTo(0, h); ctx.lineTo(w, h * 0.25);
+        ctx.stroke();
+        // Risco de luz branco na diagonal.
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.45, -h * 0.55);
+        ctx.lineTo(-w * 0.1, -h * 0.05);
+        ctx.stroke();
         ctx.restore();
-        ctx.fillStyle = 'white';
-        ctx.font = '10px Arial';
-        ctx.textAlign = 'center';
-        ctx.fillText(powerup.type[0].toUpperCase(), powerup.x + powerup.size/2, powerup.y + powerup.size/2 + 3);
+
+        // --- faíscas brilhantes ao redor (não giram com o cristal) ---
+        const sparks = [
+            [w + 5, -h * 0.5, 0],
+            [-w - 5, h * 0.3, 2.1],
+            [w * 0.3, -h - 4, 4.2],
+        ];
+        for (const [sx, sy, off] of sparks) {
+            const a = 0.35 + 0.65 * Math.abs(Math.sin(time * 0.008 + off + phase));
+            ctx.globalAlpha = a;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1;
+            const r = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(sx - r, sy); ctx.lineTo(sx + r, sy);
+            ctx.moveTo(sx, sy - r); ctx.lineTo(sx, sy + r);
+            ctx.stroke();
+        }
+        ctx.restore();
     }
 }
 
